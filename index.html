@@ -15,6 +15,21 @@
   <body>
     <div id="page">
       <header>Sentient</header>
+
+      <div id="volume">
+        <label for="volume-slider">Vol</label>
+        <input
+          type="range"
+          id="volume-slider"
+          min="0"
+          max="100"
+          step="1"
+          value="85"
+          aria-label="Musiklautstärke"
+        />
+        <output id="volume-value" for="volume-slider">85</output>
+      </div>
+
       <form class="main" action="">
         <input type="text" placeholder="Was geht in dir vor?" id="input" />
         <input type="submit" value="Weiter" id="confirm" />

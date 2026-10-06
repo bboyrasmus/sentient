@@ -25,6 +25,7 @@ header {
 }
 
 #page {
+  position: relative;
   width: 100%;
   height: 100%;
   background: var(--black);
@@ -32,6 +33,68 @@ header {
     opacity 1.8s cubic-bezier(0.4, 0, 0.2, 1),
     filter 1.8s cubic-bezier(0.4, 0, 0.2, 1),
     transform 1.8s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Lautstärke oben rechts */
+#volume {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: small;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--white);
+  opacity: 0.7;
+  transition: opacity 0.3s ease;
+}
+
+#volume:hover,
+#volume:focus-within {
+  opacity: 1;
+}
+
+#volume-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 120px;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(231, 233, 238, 0.35);
+  outline: none;
+  cursor: cell;
+}
+
+#volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border: none;
+  border-radius: 50%;
+  background: var(--white);
+}
+
+#volume-slider::-moz-range-track {
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(231, 233, 238, 0.35);
+}
+
+#volume-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: none;
+  border-radius: 50%;
+  background: var(--white);
+}
+
+#volume-value {
+  min-width: 3ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .main {
