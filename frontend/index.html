@@ -13,6 +13,13 @@
     <title>sentient</title>
   </head>
   <body>
+    <!-- ISF-Shader-Ebene: liegt *unter* #page (dessen Hintergrund beim
+         Abschicken ausblendet) und *außerhalb* von #vhs-source. Sie wird dem
+         VHS-Effekt als Backdrop-Textur gereicht, statt im abgegriffenen
+         Inhalt zu liegen – sonst müsste der VHS jeden Frame die ganze Seite
+         neu capturen. -->
+    <canvas id="c" aria-hidden="true"></canvas>
+
     <div id="page">
       <header>Sentient</header>
 

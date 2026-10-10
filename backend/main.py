@@ -1,13 +1,23 @@
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from contextlib import asynccontextmanager
 from laya import Router
 from pydantic import BaseModel
 
 class ClassifyRequest(BaseModel):
     message: str
 
-app = FastAPI()
-router = Router()  # downloads a checkpoint on first use
+router = Router()
+
+# Modell laden on Startup
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    router.preload(["english", "multilingual"])
+    for name in ("english", "multilingual"):
+        router.load(name).warmup()
+    yield
+
+app = FastAPI(lifespan=lifespan)
 
 @app.post("/api/classify")
 def classify(req: ClassifyRequest):

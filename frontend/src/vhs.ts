@@ -143,6 +143,12 @@ export interface VHSOptions {
   saturation?: number;
   /** Extra brightness multiplier applied at the end. */
   exposure?: number;
+  /**
+   * How much of `elements.backdrop` shows through the content (0 to 1).
+   * The backdrop is sampled straight into the effect, so it gets the same
+   * treatment as the UI without being part of the captured content.
+   */
+  backdrop?: number;
 }
 
 export interface VHSElements {
@@ -152,6 +158,17 @@ export interface VHSElements {
   content: HTMLElement;
   /** Canvas the WebGL effect renders to. */
   output: HTMLCanvasElement;
+  /**
+   * Optional animated layer drawn *behind* the captured content – an ISF
+   * shader, typically. It is read as a texture every frame, which keeps the
+   * content capture (an expensive full-page readback) tied to real DOM
+   * changes only; putting an animating canvas inside `content` instead would
+   * force that capture on every single frame.
+   *
+   * The canvas must keep its drawing buffer alive (`preserveDrawingBuffer`),
+   * otherwise the texture may come back empty.
+   */
+  backdrop?: HTMLCanvasElement | null;
 }
 
 export interface VHSInstance {
@@ -159,6 +176,13 @@ export interface VHSInstance {
   setOptions: (options: VHSOptions) => void;
   /** Re-read canvas size. Call when the element is resized. */
   resize: () => void;
+  /**
+   * Ask the browser to repaint the source canvas, so the effect picks up the
+   * captured HTML content again. Needed when something inside `content`
+   * animates without a DOM/style change – an animated nested canvas, say,
+   * whose updates the browser may composite without repainting the page.
+   */
+  requestPaint: () => void;
   /** Stop the loop and release all GPU resources. */
   destroy: () => void;
 }
@@ -179,6 +203,7 @@ const DEFAULTS: Required<VHSOptions> = {
   barrel: 0,
   saturation: 1,
   exposure: 1,
+  backdrop: 0,
 };
 
 type PaintableCanvas = HTMLCanvasElement & {
@@ -204,8 +229,10 @@ precision highp float;
 in vec2 vUv;
 out vec4 outColor;
 uniform sampler2D uContent;
+uniform sampler2D uBackdrop;
 uniform vec2 uResolution;
 uniform float uTime;
+uniform float uBackdropMix;
 uniform float uWave;
 uniform float uJitter;
 uniform float uCrease;
@@ -301,6 +328,17 @@ void main () {
   uvn.x += snPhase * ((lineNoise - 0.5) * 0.2);
 
   vec4 base = tape(uvn);
+
+  // Backdrop (z. B. der ISF-Shader) hinter den abgegriffenen Inhalt legen:
+  // er scheint überall dort durch, wo die Seite durchsichtig ist.
+  if (uBackdropMix > 0.0) {
+    vec4 behind = texture(uBackdrop, vec2(uvn.x, 1.0 - uvn.y));
+    base = vec4(
+      mix(behind.rgb, base.rgb, base.a),
+      max(base.a, behind.a * uBackdropMix)
+    );
+  }
+
   vec3 col = base.rgb;
   col *= 1.0 - tcPhase;
 
@@ -365,7 +403,7 @@ export function createVHS(
   options: VHSOptions = {},
 ): VHSInstance | null {
   const config = { ...DEFAULTS, ...options };
-  const { source, content, output } = elements;
+  const { source, content, output, backdrop } = elements;
 
   const gl = output.getContext("webgl2", {
     alpha: true,
@@ -452,6 +490,27 @@ export function createVHS(
     new Uint8Array([0, 0, 0, 0]),
   );
 
+  // Optionaler Backdrop (animierter Shader): eigene Textur auf Einheit 1.
+  const backdropTexture = backdrop ? gl.createTexture() : null;
+  if (backdropTexture) {
+    gl.bindTexture(gl.TEXTURE_2D, backdropTexture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      1,
+      1,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      new Uint8Array([0, 0, 0, 0]),
+    );
+  }
+
   let contentMaxX = 1;
 
   let bezel: [number, number, number] = [0, 0, 0];
@@ -509,6 +568,7 @@ export function createVHS(
     if (!htmlInCanvas || !contentDirty) return;
     contentDirty = false;
     syncBezelColor();
+    gl!.activeTexture(gl!.TEXTURE0);
     gl!.bindTexture(gl!.TEXTURE_2D, contentTexture);
     gl!.texImage2D(
       gl!.TEXTURE_2D,
@@ -517,6 +577,24 @@ export function createVHS(
       gl!.RGBA,
       gl!.UNSIGNED_BYTE,
       source,
+    );
+  }
+
+  /**
+   * Der Backdrop wird pro Frame hochgeladen – eine GPU-zu-GPU-Kopie des
+   * Shader-Canvas, kein Zurücklesen der Seite. Nur wenn er auch gebraucht wird.
+   */
+  function uploadBackdrop() {
+    if (!backdropTexture || !backdrop || config.backdrop <= 0) return;
+    gl!.activeTexture(gl!.TEXTURE1);
+    gl!.bindTexture(gl!.TEXTURE_2D, backdropTexture);
+    gl!.texImage2D(
+      gl!.TEXTURE_2D,
+      0,
+      gl!.RGBA,
+      gl!.RGBA,
+      gl!.UNSIGNED_BYTE,
+      backdrop,
     );
   }
 
@@ -551,10 +629,18 @@ export function createVHS(
 
   function render() {
     uploadContent();
+    uploadBackdrop();
     gl!.useProgram(program);
     gl!.activeTexture(gl!.TEXTURE0);
     gl!.bindTexture(gl!.TEXTURE_2D, contentTexture);
     gl!.uniform1i(uniforms.uContent, 0);
+    gl!.activeTexture(gl!.TEXTURE1);
+    gl!.bindTexture(gl!.TEXTURE_2D, backdropTexture || contentTexture);
+    gl!.uniform1i(uniforms.uBackdrop, 1);
+    gl!.uniform1f(
+      uniforms.uBackdropMix,
+      backdropTexture ? Math.max(config.backdrop, 0) : 0,
+    );
     gl!.uniform2f(uniforms.uResolution, output.width, output.height);
     gl!.uniform1f(uniforms.uTime, time);
     gl!.uniform1f(uniforms.uWave, Math.max(config.wave, 0));
@@ -653,6 +739,9 @@ export function createVHS(
       syncCanvasSize();
       start();
     },
+    requestPaint() {
+      paintable.requestPaint?.();
+    },
     destroy() {
       destroyed = true;
       cancelAnimationFrame(raf);
@@ -660,6 +749,7 @@ export function createVHS(
       intersection.disconnect();
       motionQuery.removeEventListener("change", onMotionChange);
       gl!.deleteTexture(contentTexture);
+      if (backdropTexture) gl!.deleteTexture(backdropTexture);
       gl!.deleteProgram(program);
       gl!.deleteShader(vertexShader);
       gl!.deleteShader(fragmentShader);

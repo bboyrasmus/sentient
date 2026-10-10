@@ -1,5 +1,6 @@
 import { createVHS, supportsHtmlInCanvas } from "./vhs.ts";
 import { getStoredVolume, initAudio, setVolume } from "./audio.js";
+import { createIsfShader } from "./isfShader.js";
 
 // Elemente
 const page = document.querySelector("#page");
@@ -9,6 +10,7 @@ const form = document.querySelector("form.main");
 const input = document.querySelector("#input");
 const volumeSlider = document.querySelector("#volume-slider");
 const volumeValue = document.querySelector("#volume-value");
+const shaderCanvas = document.querySelector("#c");
 
 // --- Audio starten -------------------------------------------------------
 initAudio();
@@ -54,6 +56,58 @@ async function getClassification(message) {
   }
 }
 
+// --- ISF-Shader (Ebene hinter der UI, unter dem VHS-Effekt) --------------
+// Der Canvas liegt in #page. Damit wird er zusammen mit der UI vom VHS-Effekt
+// abgegriffen und verzerrt, statt daneben zu liegen.
+
+let isfShader = null;
+
+// Beispiel-Mapping: Klassifikation -> ISF-Parameter. Die Namen sind die INPUTS
+// aus dem JSON-Header von shader1.frag; setParams() begrenzt auf deren MIN/MAX.
+function applyResultToShader(result) {
+  if (!result) return; // Fehlerfall: dann bleiben die ISF-Defaults
+
+  const unit = (value) => Math.min(1, Math.max(0, Number(value) || 0));
+
+  isfShader.setParams({
+    center: -0.6 + unit(result.confusion) * 1.8, // Bildmitte verschiebt sich
+    foci: 0.8 + unit(result.tension) * 1.6, // Brennweite: enger bei Anspannung
+    mu: [unit(result.tension) * 100, unit(result.confusion) * 100], // Kamera
+    objtint: [unit(result.happiness), unit(result.confusion)], // Objektfarbe
+  });
+}
+
+function showShader(result) {
+  if (!isfShader) {
+    try {
+      // Erst hier erzeugen: vor dem ersten Abschicken kostet der Raymarch
+      // weder GPU-Zeit noch einen WebGL-Kontext.
+      isfShader = createIsfShader(shaderCanvas, {
+        // Der Shader deckt den ganzen Screen ab und wird vom VHS ohnehin
+        // hochskaliert und von Grain/Scanlines überlagert – hohe Auflösung
+        // kostet also nur. Diese Werte sind der Hebel, wenn es irgendwo ruckelt.
+        maxPixelRatio: 1,
+        maxPixels: 1_200_000,
+        fps: 30,
+      });
+    } catch (error) {
+      console.error("ISF-Shader konnte nicht gestartet werden:", error);
+      return;
+    }
+  }
+
+  applyResultToShader(result);
+
+  // Der Seitenhintergrund blendet aus (CSS), dadurch wird der Shader sichtbar.
+  page.classList.add("shader-mode");
+  // Mit VHS: der Shader wird als Backdrop-Textur in den Effekt gelegt, damit
+  // der ganze Screen (inkl. Grain/Scanlines) drüber liegt. Ohne VHS bleibt es
+  // bei der Ebene unter #page.
+  vhs?.setOptions({ backdrop: 1 });
+
+  isfShader.start(); // Loop läuft sofort -> Bewegung schon während des Fades
+}
+
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
 
@@ -64,6 +118,7 @@ form.addEventListener("submit", async (e) => {
   console.log(result);
 
   form.classList.add("dissolving");
+  showShader(result);
 });
 
 // --- VHS effect -------------------------------------
@@ -111,38 +166,20 @@ if (supportsHtmlInCanvas()) {
   source.appendChild(page);
   page.setAttribute("drawable", ""); // prepareHtmlInCanvas setzt das ohnehin
 
-  vhs = createVHS({ source, content: page, output }, VHS_BASE);
+  vhs = createVHS(
+    { source, content: page, output, backdrop: shaderCanvas },
+    VHS_BASE,
+  );
 
   if (vhs) {
     input.addEventListener("keydown", punchVHS);
   } else {
-    // WebGL fehlgeschlagen: Inhalt zurück in den Body
-    document.body.insertBefore(page, document.body.firstChild);
+    // WebGL fehlgeschlagen: Inhalt zurück in den Body – hinter dem
+    // Shader-Canvas, damit die UI über der Shader-Ebene bleibt.
+    document.body.insertBefore(page, source);
     output.remove();
   }
 } else {
   // Kein HTML-in-Canvas: normales Rendering
   output.remove();
 }
-
-input.addEventListener("keydown", (e) => {
-  vhs = createVHS(
-    { source, content: page, output },
-    {
-      speed: 1,
-      wave: 1,
-      jitter: 3,
-      crease: 0.1,
-      switching: 0.15,
-      bloom: 0.4,
-      aberration: 2,
-      acBeat: 1,
-      grain: 0.05,
-      scanlines: 0.35,
-      vignette: 0.25,
-      barrel: 0,
-      saturation: 1,
-      exposure: 1,
-    },
-  );
-});
