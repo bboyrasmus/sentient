@@ -11,6 +11,7 @@ const input = document.querySelector("#input");
 const volumeSlider = document.querySelector("#volume-slider");
 const volumeValue = document.querySelector("#volume-value");
 const shaderCanvas = document.querySelector("#c");
+const resultReadout = document.querySelector("#result");
 
 // --- Audio starten -------------------------------------------------------
 initAudio();
@@ -56,28 +57,55 @@ async function getClassification(message) {
   }
 }
 
+// --- Anzeige der Klassifikation ------------------------------------------
+// Reihenfolge wie in der Antwort von /api/classify:
+// - sechs Scores von 0 bis 4,
+// - dominante Emotion als String
+const RESULT_KEYS = ["ekel", "freude", "angst", "liebe", "trauer", "zorn"];
+
+function showResult(result) {
+  if (!result) return; // Fehlerfall: dann bleibt die Anzeige aus
+
+  const entries = [
+    ...RESULT_KEYS.map((key) => [key, result[key]]),
+    ["dominant", result.dominant],
+  ];
+
+  resultReadout.replaceChildren(
+    ...entries.map(([key, value]) => {
+      const row = document.createElement("div");
+      row.className = "result-row";
+      if (key === "dominant") row.classList.add("result-dominant");
+
+      const label = document.createElement("span");
+      label.className = "result-key";
+      label.textContent = key;
+
+      const score = document.createElement("span");
+      score.className = "result-value";
+      score.textContent = value ?? "–"; // 0 ist ein gültiger Score
+
+      row.append(label, score);
+      return row;
+    }),
+  );
+
+  // Das verzögerte Einblenden steckt in CSS (#result) und läuft parallel zum
+  // Ausfaden des Formulars.
+  resultReadout.classList.add("visible");
+}
+
 // --- ISF-Shader (Ebene hinter der UI, unter dem VHS-Effekt) --------------
 // Der Canvas liegt in #page. Damit wird er zusammen mit der UI vom VHS-Effekt
 // abgegriffen und verzerrt, statt daneben zu liegen.
 
 let isfShader = null;
 
-// Beispiel-Mapping: Klassifikation -> ISF-Parameter. Die Namen sind die INPUTS
-// aus dem JSON-Header von shader1.frag; setParams() begrenzt auf deren MIN/MAX.
-function applyResultToShader(result) {
-  if (!result) return; // Fehlerfall: dann bleiben die ISF-Defaults
-
-  const unit = (value) => Math.min(1, Math.max(0, Number(value) || 0));
-
-  isfShader.setParams({
-    center: -0.6 + unit(result.confusion) * 1.8, // Bildmitte verschiebt sich
-    foci: 0.8 + unit(result.tension) * 1.6, // Brennweite: enger bei Anspannung
-    mu: [unit(result.tension) * 100, unit(result.confusion) * 100], // Kamera
-    objtint: [unit(result.happiness), unit(result.confusion)], // Objektfarbe
-  });
-}
-
-function showShader(result) {
+// Die Klassifizierung ist noch nicht an den Shader angebunden: er startet mit
+// den DEFAULT-Werten aus dem JSON-Header von shader1.frag. Angeknüpft wird
+// später über isfShader.setParams({...}) – die INPUT-Namen stehen dort im
+// Header, setParams() begrenzt die Werte auf deren MIN/MAX.
+function showShader() {
   if (!isfShader) {
     try {
       // Erst hier erzeugen: vor dem ersten Abschicken kostet der Raymarch
@@ -95,8 +123,6 @@ function showShader(result) {
       return;
     }
   }
-
-  applyResultToShader(result);
 
   // Der Seitenhintergrund blendet aus (CSS), dadurch wird der Shader sichtbar.
   page.classList.add("shader-mode");
@@ -117,8 +143,9 @@ form.addEventListener("submit", async (e) => {
   const result = await getClassification(message);
   console.log(result);
 
-  form.classList.add("dissolving");
-  showShader(result);
+  // form.classList.add("dissolving");
+  showShader();
+  showResult(result);
 });
 
 // --- VHS effect -------------------------------------

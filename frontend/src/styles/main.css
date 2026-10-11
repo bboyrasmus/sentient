@@ -120,6 +120,50 @@ header {
   font-variant-numeric: tabular-nums;
 }
 
+/* Ergebnis der Klassifizierung: oben rechts, unter dem Lautstärkeregler.
+   Taucht erst auf, wenn das Formular ausgefadet ist – die Transition-Delay
+   entspricht dessen 1.8s (.main.dissolving). */
+#result {
+  position: absolute;
+  top: 52px;
+  right: 16px;
+  z-index: 1; /* über der Shader-Ebene */
+  display: grid; /* Zeilen gleich breit -> Werte stehen untereinander */
+  row-gap: 2px;
+  font-size: small;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--white);
+  opacity: 0;
+  transition: opacity 1.8s cubic-bezier(0.4, 0, 0.2, 1) 1.8s;
+  pointer-events: none;
+}
+
+#result.visible {
+  opacity: 0.85;
+}
+
+.result-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.result-key {
+  opacity: 0.65;
+}
+
+.result-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dominante Emotion: ein String statt eines Scores, daher hervorgehoben. */
+.result-dominant .result-key,
+.result-dominant .result-value {
+  opacity: 1;
+  font-weight: 600;
+}
+
 .main {
   position: relative;
   z-index: 1; /* über der Shader-Ebene */

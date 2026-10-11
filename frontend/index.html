@@ -37,6 +37,15 @@
         <output id="volume-value" for="volume-slider">50</output>
       </div>
 
+      <!-- Ergebnis der Klassifizierung. Liegt wie die übrige UI in #page und
+           wird damit vom VHS-Effekt mit abgegriffen, liegt also *unter* dem
+           Effekt statt darüber. Inhalt und Einblenden macht main.js. -->
+      <div
+        id="result"
+        role="status"
+        aria-label="Klassifizierungsergebnis"
+      ></div>
+
       <form class="main" action="" autocomplete="off">
         <input
           type="text"
