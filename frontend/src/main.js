@@ -1,6 +1,7 @@
 import { createVHS, supportsHtmlInCanvas } from "./vhs.ts";
 import { getStoredVolume, initAudio, setVolume } from "./audio.js";
 import { createIsfShader } from "./isfShader.js";
+import { gsap } from "gsap";
 
 // Elemente
 const page = document.querySelector("#page");
@@ -13,8 +14,60 @@ const volumeValue = document.querySelector("#volume-value");
 const shaderCanvas = document.querySelector("#c");
 const resultReadout = document.querySelector("#result");
 
+// --- Animation (GSAP) ----------------------------------------------------
+// Das Erscheinen nach dem Abschicken. Früher drei CSS-Transitions, jetzt eine
+// Timeline: das Formular zoomt heraus, der Hintergrund löst sich und gibt den
+// ISF-Shader frei, danach blendet das Ergebnis ein.
+const FADE = 1.8; // s – Dauer eines Fades
+const EASE = "power2.inOut";
+
+/**
+ * Baut die Timeline für das Erscheinen. Sie entsteht erst beim Abschicken,
+ * weil sie wissen muss, ob der Shader überhaupt läuft.
+ *
+ * @param {object} options
+ * @param {boolean} options.withShader Shader freilegen (Hintergrund + VHS)
+ * @returns {gsap.core.Timeline}
+ */
+function createAppearTimeline({ withShader }) {
+  // Der VHS-Backdrop-Mix ist eine Zahl in einem Options-Objekt und kein
+  // DOM-Style: GSAP tweened sie über ein Proxy-Objekt mit onUpdate.
+  const backdrop = { mix: 0 };
+
+  const timeline = gsap.timeline({ defaults: { ease: EASE } });
+
+  // 1) Formular zoomt heraus.
+  timeline
+    .to(form, {
+      opacity: 0,
+      scale: 2,
+      pointerEvents: "none", // während des Fades nicht mehr klickbar
+      duration: FADE,
+    })
+    .set(form, { display: "none" });
+
+  // 2) Der Shader taucht auf: #page::before liest --page-bg-opacity, parallel
+  //    zieht der Shader im VHS-Effekt von 0 auf 1 – deshalb beide auf Position 0.
+  if (withShader) {
+    timeline.to(page, { "--page-bg-opacity": 0, duration: FADE }, 0).to(
+      backdrop,
+      {
+        mix: 1,
+        duration: FADE,
+        onUpdate: () => vhs?.setOptions({ backdrop: backdrop.mix }),
+      },
+      0,
+    );
+  }
+
+  // 3) Erst wenn das Formular weg ist, kommt das Ergebnis.
+  timeline.to(resultReadout, { opacity: 0.85, duration: FADE }, FADE);
+
+  return timeline;
+}
+
 // --- Audio starten -------------------------------------------------------
-initAudio();
+// initAudio();
 
 // --- Lautstärke-Regler ---------------------------------------------------
 function applyVolume(value) {
@@ -98,9 +151,7 @@ function showResult(result) {
     }),
   );
 
-  // Das verzögerte Einblenden steckt in CSS (#result) und läuft parallel zum
-  // Ausfaden des Formulars.
-  resultReadout.classList.add("visible");
+  // Das Einblenden übernimmt die GSAP-Timeline (createAppearTimeline).
 }
 
 // --- ISF-Shader (Ebene hinter der UI, unter dem VHS-Effekt) --------------
@@ -146,6 +197,9 @@ let isfShader = null;
 // Die dominante Emotion färbt den Shader: die drei PALETTES-Farben gehen als
 // ISF-color-INPUTS objectColorLight/objectColorDark/backgroundColor hinein
 // (Namen siehe JSON-Header von shader1.frag). Unbekannte Emotion -> Header-Default.
+//
+// @returns {boolean} ob der Shader läuft – createAppearTimeline() legt den
+//   Hintergrund nur frei, wenn dort auch wirklich etwas ist.
 function showShader(emotion) {
   if (!isfShader) {
     try {
@@ -161,22 +215,19 @@ function showShader(emotion) {
       });
     } catch (error) {
       console.error("ISF-Shader konnte nicht gestartet werden:", error);
-      return;
+      return false;
     }
   }
-
-  // Der Seitenhintergrund blendet aus (CSS), dadurch wird der Shader sichtbar.
-  page.classList.add("shader-mode");
-  // Mit VHS: der Shader wird als Backdrop-Textur in den Effekt gelegt, damit
-  // der ganze Screen (inkl. Grain/Scanlines) drüber liegt. Ohne VHS bleibt es
-  // bei der Ebene unter #page.
-  vhs?.setOptions({ backdrop: 1 });
 
   // Farben aus der dominanten Emotion setzen – auch bei erneutem Abschicken,
   // dann wechselt die Palette im laufenden Shader.
   isfShader.setParams(paletteParams(emotion));
 
   isfShader.start(); // Loop läuft sofort -> Bewegung schon während des Fades
+
+  // Das Erscheinen selbst (Hintergrund ausblenden, VHS-Backdrop hochziehen)
+  // macht createAppearTimeline(), damit Shader und Formular synchron laufen.
+  return true;
 }
 
 // --- Event Listener --------------------------------
@@ -188,11 +239,13 @@ form.addEventListener("submit", async (e) => {
   const message = data.get("message");
 
   const result = await getClassification(message);
-  console.log(result);
 
-  // form.classList.add("dissolving");
-  showShader(result?.dominant);
+  // Shader zuerst erzeugen/starten, dann das Erscheinen animieren. Läuft der
+  // Shader nicht, bleibt der Hintergrund stehen – Formular und Ergebnis
+  // bekommen trotzdem ihre Animation.
+  const shaderReady = showShader(result?.dominant);
   showResult(result);
+  createAppearTimeline({ withShader: shaderReady }).play();
 });
 
 // --- VHS effect -------------------------------------

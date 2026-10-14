@@ -32,14 +32,14 @@ header {
   width: 100%;
   height: 100%;
   /* Kein eigener Hintergrund: der liegt in #page::before, damit er sich
-     ausblenden lässt, ohne die UI darüber mitzunehmen. */
-  transition:
-    opacity 1.8s cubic-bezier(0.4, 0, 0.2, 1),
-    filter 1.8s cubic-bezier(0.4, 0, 0.2, 1),
-    transform 1.8s cubic-bezier(0.4, 0, 0.2, 1);
+     ausblenden lässt, ohne die UI darüber mitzunehmen. GSAP tweened beim
+     Abschicken diese Variable (siehe main.js) – deshalb hier kein transition,
+     das würde jedem Frame des Tweens hinterherlaufen. */
+  --page-bg-opacity: 1;
 }
 
-/* Der Seitenhintergrund. Blendet aus, wenn der ISF-Shader übernimmt. */
+/* Der Seitenhintergrund. Blendet aus, wenn der ISF-Shader übernimmt – die
+   Opazität kommt aus der Variable, die GSAP beim Abschicken auf 0 tweened. */
 #page::before {
   content: "";
   position: absolute;
@@ -50,11 +50,7 @@ header {
   background-position: center;
   background-size: cover;
   background-repeat: no-repeat;
-  transition: opacity 1.8s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-#page.shader-mode::before {
-  opacity: 0;
+  opacity: var(--page-bg-opacity);
 }
 
 /* Lautstärke oben rechts */
@@ -121,8 +117,8 @@ header {
 }
 
 /* Ergebnis der Klassifizierung: oben rechts, unter dem Lautstärkeregler.
-   Taucht erst auf, wenn das Formular ausgefadet ist – die Transition-Delay
-   entspricht dessen 1.8s (.main.dissolving). */
+   Taucht erst auf, wenn das Formular ausgefadet ist – das Einblenden macht die
+   GSAP-Timeline in main.js, hier steht nur der Zustand davor. */
 #result {
   position: absolute;
   top: 52px;
@@ -135,12 +131,7 @@ header {
   text-transform: uppercase;
   color: var(--white);
   opacity: 0;
-  transition: opacity 1.8s cubic-bezier(0.4, 0, 0.2, 1) 1.8s;
   pointer-events: none;
-}
-
-#result.visible {
-  opacity: 0.85;
 }
 
 .result-row {
@@ -164,6 +155,8 @@ header {
   font-weight: 600;
 }
 
+/* Das Formular. Das Auflösen nach dem Abschicken macht die GSAP-Timeline in
+   main.js, deshalb hier kein transition. */
 .main {
   position: relative;
   z-index: 1; /* über der Shader-Ebene */
@@ -174,16 +167,6 @@ header {
   gap: 20px;
   width: 100%;
   height: 100%;
-  transition:
-    opacity 1.8s cubic-bezier(0.4, 0, 0.2, 1),
-    filter 1.8s cubic-bezier(0.4, 0, 0.2, 1),
-    transform 1.8s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.main.dissolving {
-  opacity: 0;
-  transform: scale(1.04);
-  pointer-events: none; /* unsichtbares Formular nicht mehr klickbar */
 }
 
 #input {
