@@ -58,13 +58,21 @@ async function getClassification(message) {
 }
 
 // --- Anzeige der Klassifikation ------------------------------------------
-// Reihenfolge wie in der Antwort von /api/classify:
-// - sechs Scores von 0 bis 4,
+// Antwort von /api/classify:
+// - 7 Scores von 0 bis 1,
 // - dominante Emotion als String
-const RESULT_KEYS = ["ekel", "freude", "angst", "liebe", "trauer", "zorn"];
+const RESULT_KEYS = [
+  "ekel",
+  "freude",
+  "angst",
+  "liebe",
+  "trauer",
+  "zorn",
+  "arousal",
+];
 
 function showResult(result) {
-  if (!result) return; // Fehlerfall: dann bleibt die Anzeige aus
+  if (!result) return;
 
   const entries = [
     ...RESULT_KEYS.map((key) => [key, result[key]]),
@@ -99,13 +107,46 @@ function showResult(result) {
 // Der Canvas liegt in #page. Damit wird er zusammen mit der UI vom VHS-Effekt
 // abgegriffen und verzerrt, statt daneben zu liegen.
 
+// Farbpaletten je dominanter Emotion: [hell, dunkel, Hintergrund].
+// Die Schlüssel sind genau die Werte, die /api/classify als `dominant` liefert.
+const PALETTES = {
+  ekel: ["#45120C", "#646464", "#383609"],
+  freude: ["#62D84A", "#DAD34A", "#4BD5C2"],
+  angst: ["#A9A8A9", "#3D4D6F", "#263256"],
+  liebe: ["#C97B84", "#DF3629", "#7D2E68"],
+  trauer: ["#D6FFF6", "#373639", "#111312"],
+  zorn: ["#D80404", "#751F00", "#020402"],
+};
+
+/** "#RRGGBB" -> [r, g, b, 1], das Format, das ein ISF-color-Input erwartet. */
+function hexToRgba(hex) {
+  const value = Number.parseInt(hex.slice(1), 16);
+  return [
+    ((value >> 16) & 0xff) / 255,
+    ((value >> 8) & 0xff) / 255,
+    (value & 0xff) / 255,
+    1,
+  ];
+}
+
+// Die Input-Namen stehen im JSON-Header von shader1.frag: objectColorLight ist
+// der beleuchtete Grundton, objectColorDark der Schattenton, backgroundColor
+// der Hintergrund. Fehlt eine Emotion, bleibt es bei der trauer-Palette.
+function paletteParams(emotion) {
+  const [light, dark, background] = PALETTES[emotion] ?? PALETTES.trauer;
+  return {
+    objectColorLight: hexToRgba(light),
+    objectColorDark: hexToRgba(dark),
+    backgroundColor: hexToRgba(background),
+  };
+}
+
 let isfShader = null;
 
-// Die Klassifizierung ist noch nicht an den Shader angebunden: er startet mit
-// den DEFAULT-Werten aus dem JSON-Header von shader1.frag. Angeknüpft wird
-// später über isfShader.setParams({...}) – die INPUT-Namen stehen dort im
-// Header, setParams() begrenzt die Werte auf deren MIN/MAX.
-function showShader() {
+// Die dominante Emotion färbt den Shader: die drei PALETTES-Farben gehen als
+// ISF-color-INPUTS objectColorLight/objectColorDark/backgroundColor hinein
+// (Namen siehe JSON-Header von shader1.frag). Unbekannte Emotion -> Header-Default.
+function showShader(emotion) {
   if (!isfShader) {
     try {
       // Erst hier erzeugen: vor dem ersten Abschicken kostet der Raymarch
@@ -131,8 +172,14 @@ function showShader() {
   // bei der Ebene unter #page.
   vhs?.setOptions({ backdrop: 1 });
 
+  // Farben aus der dominanten Emotion setzen – auch bei erneutem Abschicken,
+  // dann wechselt die Palette im laufenden Shader.
+  isfShader.setParams(paletteParams(emotion));
+
   isfShader.start(); // Loop läuft sofort -> Bewegung schon während des Fades
 }
+
+// --- Event Listener --------------------------------
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -144,7 +191,7 @@ form.addEventListener("submit", async (e) => {
   console.log(result);
 
   // form.classList.add("dissolving");
-  showShader();
+  showShader(result?.dominant);
   showResult(result);
 });
 

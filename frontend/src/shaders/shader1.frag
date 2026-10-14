@@ -34,41 +34,19 @@
       "MAX": 10
     },
     {
-      "MAX": [
-        1,
-        1
-      ],
-      "MIN": [
-        0,
-        0
-      ],
-      "DEFAULT": [
-        1,
-        0
-      ],
-      "NAME": "objtint",
-      "TYPE": "point2D"
+      "NAME": "objectColorLight",
+      "TYPE": "color",
+      "DEFAULT": [0.8392, 1.0, 0.9647, 1.0]
     },
     {
-      "NAME": "r",
-      "TYPE": "float",
-      "DEFAULT": 0.2,
-      "MIN": 0,
-      "MAX": 0.5
+      "NAME": "objectColorDark",
+      "TYPE": "color",
+      "DEFAULT": [0.2157, 0.2118, 0.2235, 1.0]
     },
     {
-      "NAME": "b",
-      "TYPE": "float",
-      "DEFAULT": 0.3,
-      "MIN": 0,
-      "MAX": 0.5
-    },
-    {
-      "NAME": "g",
-      "TYPE": "float",
-      "DEFAULT": 0.1,
-      "MIN": 0,
-      "MAX": 0.5
+      "NAME": "backgroundColor",
+      "TYPE": "color",
+      "DEFAULT": [0.0667, 0.0745, 0.0706, 1.0]
     },
     {
       "NAME": "center",
@@ -177,10 +155,10 @@ void main()
 	if(abs(d) < 0.01)
 	{
 		float diff = clamp(dot(lightDir, normal), 0.09, 0.5);
-	    	color = vec3(objtint.x,diff,objtint.y);
+	    	color = mix(objectColorDark.rgb, objectColorLight.rgb, (diff - 0.09) / 0.41);
 	} else
 	{
-	    	color = vec3(r,g,b);
+	    	color = backgroundColor.rgb;
 	}
 	
 	gl_FragColor = vec4(color, 1.0);
