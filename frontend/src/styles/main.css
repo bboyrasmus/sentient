@@ -53,6 +53,19 @@ header {
   opacity: var(--page-bg-opacity);
 }
 
+.video {
+  display: none;
+  opacity: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
 /* Lautstärke oben rechts */
 #volume {
   position: absolute;

@@ -37,3 +37,6 @@ venv/
 .env
 .env.*
 !.env.example
+
+# Custom
+videos

@@ -13,22 +13,20 @@ const volumeSlider = document.querySelector("#volume-slider");
 const volumeValue = document.querySelector("#volume-value");
 const shaderCanvas = document.querySelector("#c");
 const resultReadout = document.querySelector("#result");
+const video = document.querySelector(".video");
 
 // --- Animation (GSAP) ----------------------------------------------------
-// Das Erscheinen nach dem Abschicken. Früher drei CSS-Transitions, jetzt eine
-// Timeline: das Formular zoomt heraus, der Hintergrund löst sich und gibt den
-// ISF-Shader frei, danach blendet das Ergebnis ein.
-const FADE = 1.8; // s – Dauer eines Fades
+const FADE = 1.8;
 const EASE = "power2.inOut";
 
-/**
- * Baut die Timeline für das Erscheinen. Sie entsteht erst beim Abschicken,
- * weil sie wissen muss, ob der Shader überhaupt läuft.
- *
- * @param {object} options
- * @param {boolean} options.withShader Shader freilegen (Hintergrund + VHS)
- * @returns {gsap.core.Timeline}
- */
+const VIDEO_FADE = 0.8;
+const VIDEO_HOLD = 4;
+
+function videoLength() {
+  const d = video.duration;
+  return Number.isFinite(d) && d > 0 ? d : VIDEO_HOLD;
+}
+
 function createAppearTimeline({ withShader }) {
   // Der VHS-Backdrop-Mix ist eine Zahl in einem Options-Objekt und kein
   // DOM-Style: GSAP tweened sie über ein Proxy-Objekt mit onUpdate.
@@ -36,7 +34,7 @@ function createAppearTimeline({ withShader }) {
 
   const timeline = gsap.timeline({ defaults: { ease: EASE } });
 
-  // 1) Formular zoomt heraus.
+  // 1. Eingabefeld zoomt raus
   timeline
     .to(form, {
       opacity: 0,
@@ -46,22 +44,34 @@ function createAppearTimeline({ withShader }) {
     })
     .set(form, { display: "none" });
 
-  // 2) Der Shader taucht auf: #page::before liest --page-bg-opacity, parallel
-  //    zieht der Shader im VHS-Effekt von 0 auf 1 – deshalb beide auf Position 0.
+  // 2. Video blendet ein
+  timeline
+    .set(video, { display: "block" }, 0)
+    .to(video, { opacity: 1, duration: VIDEO_FADE }, 0);
+
+  // Delay für Shader nach Video
+  timeline.to({}, { duration: videoLength() });
+  timeline.addLabel("shader");
+
+  // 3. Shader wird angezeigt
   if (withShader) {
-    timeline.to(page, { "--page-bg-opacity": 0, duration: FADE }, 0).to(
-      backdrop,
-      {
-        mix: 1,
-        duration: FADE,
-        onUpdate: () => vhs?.setOptions({ backdrop: backdrop.mix }),
-      },
-      0,
-    );
+    timeline
+      .to(video, { opacity: 0, duration: FADE }, "shader")
+      .set(video, { display: "none" })
+      .to(page, { "--page-bg-opacity": 0, duration: FADE }, "shader")
+      .to(
+        backdrop,
+        {
+          mix: 1,
+          duration: FADE,
+          onUpdate: () => vhs?.setOptions({ backdrop: backdrop.mix }),
+        },
+        0,
+      );
   }
 
-  // 3) Erst wenn das Formular weg ist, kommt das Ergebnis.
-  timeline.to(resultReadout, { opacity: 0.85, duration: FADE }, FADE);
+  // 4. Klassifikationsergebnis wird angezeigt
+  timeline.to(resultReadout, { opacity: 0.85, duration: FADE });
 
   return timeline;
 }
@@ -150,8 +160,6 @@ function showResult(result) {
       return row;
     }),
   );
-
-  // Das Einblenden übernimmt die GSAP-Timeline (createAppearTimeline).
 }
 
 // --- ISF-Shader (Ebene hinter der UI, unter dem VHS-Effekt) --------------
