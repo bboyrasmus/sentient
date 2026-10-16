@@ -1,5 +1,11 @@
 import { createVHS, supportsHtmlInCanvas } from "./vhs.ts";
-import { getStoredVolume, initAudio, setVolume } from "./audio.js";
+import {
+  getStoredVolume,
+  initAudio,
+  setMusicMuted,
+  setVolume,
+  volumeToGain,
+} from "./audio.js";
 import { createIsfShader } from "./isfShader.js";
 import { gsap } from "gsap";
 
@@ -34,24 +40,28 @@ function createAppearTimeline({ withShader }) {
 
   const timeline = gsap.timeline({ defaults: { ease: EASE } });
 
-  // 1. Eingabefeld zoomt raus
+  // 1. Eingabefeld zoomt raus – die Ambient-Musik geht mit ihm.
   timeline
     .to(form, {
       opacity: 0,
       scale: 2,
       pointerEvents: "none", // während des Fades nicht mehr klickbar
       duration: FADE,
+      onStart: () => setMusicMuted(true, FADE),
     })
     .set(form, { display: "none" });
 
-  // 2. Video blendet ein
+  // 2. Video blendet ein. Erst hier wird es gestartet: sichtbar UND hörbar.
   timeline
     .set(video, { display: "block" }, 0)
-    .to(video, { opacity: 1, duration: VIDEO_FADE }, 0);
+    .to(video, { opacity: 1, duration: VIDEO_FADE, onStart: startVideo }, 0);
 
-  // Delay für Shader nach Video
-  timeline.to({}, { duration: videoLength() });
-  timeline.addLabel("shader");
+  // Der Shader übernimmt exakt am Ende des Videos. Die Wiedergabe startet mit
+  // dem Start der Timeline (startVideo hängt an Position 0), also endet das
+  // Video bei videoLength(). Bewusst ohne Warte-Tween: ein positionslos
+  // angehängter Tween startet erst nach dem *längsten* Kind – dem Formular-Fade –
+  // und erzeugt damit genau diese Lücke.
+  timeline.addLabel("shader", videoLength());
 
   // 3. Shader wird angezeigt
   if (withShader) {
@@ -66,23 +76,50 @@ function createAppearTimeline({ withShader }) {
           duration: FADE,
           onUpdate: () => vhs?.setOptions({ backdrop: backdrop.mix }),
         },
-        0,
+        "shader",
       );
   }
 
-  // 4. Klassifikationsergebnis wird angezeigt
-  timeline.to(resultReadout, { opacity: 0.85, duration: FADE });
+  // 4. Klassifikationsergebnis wird angezeigt: erst wenn der Shader voll da ist
+  //    (bzw. wenn kein Shader läuft: nach dem Video).
+  timeline.to(
+    resultReadout,
+    { opacity: 0.85, duration: FADE },
+    `shader+=${FADE}`,
+  );
 
   return timeline;
 }
 
 // --- Audio starten -------------------------------------------------------
-// initAudio();
+initAudio();
 
 // --- Lautstärke-Regler ---------------------------------------------------
+// Der Regler ist der Master für alles Hörbare: Musik (Tone-Bus in audio.js)
+// und Video. `video.volume` ist ein linearer Faktor 0..1 – deshalb dieselbe
+// Kurve wie der Master-Bus, sonst fühlt sich der Regler beim Video anders an.
+// 0 heißt Stille, `video.muted` muss hier also nie gesetzt werden.
 function applyVolume(value) {
   if (volumeValue) volumeValue.textContent = String(Math.round(value));
   setVolume(value);
+  if (video) video.volume = volumeToGain(value);
+}
+
+/**
+ * Video von vorne und mit Ton starten. Aus einer User-Interaktion heraus
+ * aufrufen (Submit) – ein Video, das hörbar wird, pausiert Chrome sonst.
+ * Wichtig: `muted = false` allein startet keine Wiedergabe, dazu braucht es
+ * `play()`. Wird die hörbare Wiedergabe abgelehnt, läuft das Video stumm
+ * weiter statt gar nicht.
+ */
+function startVideo() {
+  if (!video) return;
+  if (video.readyState >= 1) video.currentTime = 0; // sonst irgendwo in der Schleife
+  video.muted = false;
+  video.play().catch(() => {
+    video.muted = true;
+    video.play().catch(() => {});
+  });
 }
 
 if (volumeSlider) {

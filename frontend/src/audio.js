@@ -17,14 +17,19 @@ let audioStarted = false;
 let audioStarting = false;
 
 let masterVolume;
+let musicGain;
 let reverb;
 let padPolySynth;
 let saxSynth;
 let melodyLoopTimer = null;
 
 // --- Lautstärke ----------------------------------------------------------
-/** Quadratische Kurve: lineares Gain fühlt sich in der unteren Hälfte falsch an. */
-function volumeToGain(value) {
+/**
+ * Quadratische Kurve: lineares Gain fühlt sich in der unteren Hälfte falsch an.
+ * Rückgabe 0..1 – derselbe Faktor passt auch auf `HTMLMediaElement.volume`,
+ * damit ein Regler Musik und Video gleich regelt.
+ */
+export function volumeToGain(value) {
   const v = Math.min(Math.max(value, 0), 100) / 100;
   return v * v;
 }
@@ -58,6 +63,19 @@ export function setVolume(value) {
   persistVolume(value);
 }
 
+/**
+ * Ambient-Musik stumm schalten bzw. wieder hörbar machen.
+ * Eigenes Gate vor dem Master-Bus: der Volume-Regler bleibt unberührt, und
+ * beim Wieder-Einschalten läuft die Musik weiter, statt neu anzusetzen.
+ *
+ * @param {boolean} muted
+ * @param {number} ramp Übergangszeit in Sekunden – ein harter Cut knackt.
+ */
+export function setMusicMuted(muted, ramp = 0.6) {
+  if (!musicGain) return;
+  musicGain.gain.rampTo(muted ? 0 : 1, ramp);
+}
+
 // --- Graph ---------------------------------------------------------------
 /**
  * Baut den Graphen bewusst schon beim Laden. Das ist erlaubt: nur die
@@ -72,8 +90,12 @@ function buildGraph() {
   // Master-Bus: hier läuft alles zusammen, damit ein Regler wirklich alles regelt.
   masterVolume = new Tone.Gain(volumeToGain(getStoredVolume())).toDestination();
 
+  // Musik-Bus: eigener Knoten vor dem Master, damit Stummschalten und
+  // Lautstärke-Regler sich nicht gegenseitig überschreiben.
+  musicGain = new Tone.Gain(1).connect(masterVolume);
+
   // Long space reverb for floaty ambience
-  reverb = new Tone.Reverb({ decay: 10, wet: 0.75 }).connect(masterVolume);
+  reverb = new Tone.Reverb({ decay: 10, wet: 0.75 }).connect(musicGain);
 
   // Space echo
   const delay = new Tone.PingPongDelay({
