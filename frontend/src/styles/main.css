@@ -38,7 +38,7 @@ header {
   --page-bg-opacity: 1;
 }
 
-/* Der Seitenhintergrund. Blendet aus, wenn der ISF-Shader übernimmt – die
+/* Der Seitenhintergrund. Blendet aus, wenn der Shader übernimmt – die
    Opazität kommt aus der Variable, die GSAP beim Abschicken auf 0 tweened. */
 #page::before {
   content: "";
@@ -225,7 +225,7 @@ header {
   pointer-events: none; /* Klicks gehen an Input/Form darunter */
 }
 
-/* ISF-Shader-Ebene. Liegt als eigene Fläche *unter* #page – deren Hintergrund
+/* Shader-Ebene. Liegt als eigene Fläche *unter* #page – deren Hintergrund
    (#page::before) beim Abschicken ausblendet, sodass der Shader durchscheint.
    Der VHS-Effekt bekommt denselben Canvas als Backdrop-Textur gereicht und
    bleibt damit die oberste Ebene, ohne dass der Shader im abgegriffenen

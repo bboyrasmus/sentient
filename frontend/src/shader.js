@@ -1,61 +1,34 @@
-// --- ISF-Shader als normaler WebGL2-Shader --------------------------------
+// --- WebGL2-Hintergrundshader ---------------------------------------------
 //
-// ISF (Interactive Shader Format) ist GLSL plus ein JSON-Header, der die
-// Parameter beschreibt. Dieses Modul baut daraus ein gewöhnliches
-// WebGL2-Programm:
+// Rendert shader1.frag als Fullscreen-Quad auf einen Canvas. Die Dateien in
+// src/shaders bleiben die einzige Quelle der Wahrheit: Vite liefert sie mit
+// `?raw` als Text, es wird nichts hierein kopiert.
 //
-//   ISF                       ->  hier
-//   -------------------------------------------------------------------------
-//   TIME                      ->  uniform float uTime
-//   RENDERSIZE                ->  uniform vec2  uResolution
-//   gl_FragColor              ->  out vec4 isf_out        (per #define)
-//   isf_FragNormCoord         ->  Ableitung aus gl_FragCoord (per #define)
-//   isf_vertShaderInit()      ->  Fullscreen-Quad im Vertex-Shader
-//   INPUTS[] (JSON-Header)    ->  uniform <typ> <name>    (per setParams)
+// Der Renderer pflegt selbst zwei Uniforms:
+//   uTime        Sekunden seit start()
+//   uResolution  Canvas-Größe in Pixeln
 //
-// Die Dateien in src/shaders bleiben die einzige Quelle der Wahrheit: Vite
-// liefert sie mit `?raw` als Text, es wird nichts hierein kopiert.
+// Alle übrigen Uniforms kommen aus DEFAULTS bzw. setParams(). Der Uniform-Typ
+// wird aus dem JS-Wert abgeleitet: number -> float, [x, y] -> vec2,
+// [r, g, b, a] -> vec4. Die Namen müssen exakt den `uniform`-Deklarationen in
+// shader1.frag entsprechen; unbekannte Namen werden verworfen und geloggt.
 
 import shaderFragment from "./shaders/shader1.frag?raw";
 import shaderVertex from "./shaders/shader1.vert?raw";
 
-// ISF-TYPE -> GLSL-Typ und Default, falls der Header keinen angibt.
-const ISF_TYPES = {
-  float: { glsl: "float", default: 0 },
-  long: { glsl: "int", default: 0 },
-  bool: { glsl: "bool", default: false },
-  event: { glsl: "bool", default: false },
-  point2D: { glsl: "vec2", default: [0, 0] },
-  color: { glsl: "vec4", default: [0, 0, 0, 1] },
+/** Startwerte der Shader-Parameter. */
+const DEFAULTS = {
+  mu: [25, 25],
+  level1: 3.6,
+  level2: 6,
+  objectColorLight: [0.8392, 1.0, 0.9647, 1.0],
+  objectColorDark: [0.2157, 0.2118, 0.2235, 1.0],
+  backgroundColor: [0.0667, 0.0745, 0.0706, 1.0],
+  center: 0.95,
+  foci: 1.21,
 };
 
-const PREAMBLE = `#version 300 es
-precision highp float;
-precision highp int;
-`;
-
-const HEADER_RE = /\/\*\s*(\{[\s\S]*?\})\s*\*\//;
-
-/** ISF-Quelltext in JSON-Header und GLSL-Body trennen. */
-export function parseIsf(source) {
-  let header = null;
-  const match = HEADER_RE.exec(source);
-  if (match) {
-    try {
-      header = JSON.parse(match[1]);
-    } catch (error) {
-      console.warn("isfShader: ISF-Header ist kein gültiges JSON", error);
-    }
-  }
-
-  const body = source
-    .replace(HEADER_RE, "") // JSON ist kein GLSL
-    .replace(/^\s*#version[^\n]*\n/, ""); // das #version setzen wir selbst
-
-  return { header, body };
-}
-
-/** Fehlermeldungen des GLSL-Compilers auf Zeilen im zusammengebauten Text zeigen. */
+/** Fehlermeldungen des GLSL-Compilers auf Zeilen im Quelltext zeigen. */
 function numberLines(source) {
   return source
     .split("\n")
@@ -79,47 +52,46 @@ function compile(gl, type, source, label) {
   return shader;
 }
 
-/** Wert auf MIN/MAX des ISF-Inputs begrenzen, damit nichts weggeclamped wird. */
-function clampToInput(input, value) {
-  const { MIN, MAX } = input;
-  const clampPart = (part, min, max) =>
-    Math.min(max ?? Infinity, Math.max(min ?? -Infinity, part));
-
-  if (Array.isArray(value)) {
-    return value.map((part, index) =>
-      clampPart(
-        part,
-        Array.isArray(MIN) ? MIN[index] : undefined,
-        Array.isArray(MAX) ? MAX[index] : undefined,
-      ),
-    );
-  }
-
+/** Einen JS-Wert als Uniform schreiben; der Typ ergibt sich aus dem Wert. */
+function writeUniform(gl, location, value) {
   if (typeof value === "number") {
-    return clampPart(
-      value,
-      typeof MIN === "number" ? MIN : undefined,
-      typeof MAX === "number" ? MAX : undefined,
-    );
+    gl.uniform1f(location, value);
+    return;
   }
 
-  return value;
+  if (Array.isArray(value) || ArrayBuffer.isView(value)) {
+    switch (value.length) {
+      case 2:
+        gl.uniform2fv(location, value);
+        return;
+      case 3:
+        gl.uniform3fv(location, value);
+        return;
+      case 4:
+        gl.uniform4fv(location, value);
+        return;
+    }
+  }
+
+  throw new TypeError(
+    `Shader-Parameter hat keinen Uniform-Typ: ${JSON.stringify(value)}`,
+  );
 }
 
 /**
- * ISF-Shader auf einem Canvas rendern.
+ * Shader auf einem Canvas rendern.
  *
  * @param {HTMLCanvasElement} canvas
  * @param {object} [options]
  * @param {string} [options.fragment] Fragment-Quelltext (Default: shader1.frag)
  * @param {string} [options.vertex] Vertex-Quelltext (Default: shader1.vert)
- * @param {object} [options.params] Startwerte für die ISF-INPUTS
+ * @param {object} [options.params] Startwerte für die Shader-Parameter
  * @param {number} [options.maxPixels] Auflösungsdeckel (der Raymarch ist teuer)
  * @param {number} [options.maxPixelRatio] DPR-Deckel
  * @param {number} [options.fps] Frame-Deckel; 0 = jedes Frame (Raymarch ist teuer)
  * @param {(time: number) => void} [options.onFrame] nach jedem Frame
  */
-export function createIsfShader(canvas, options = {}) {
+export function createShader(canvas, options = {}) {
   const {
     fragment = shaderFragment,
     vertex = shaderVertex,
@@ -142,71 +114,11 @@ export function createIsfShader(canvas, options = {}) {
   });
   if (!gl || gl.isContextLost()) throw new Error("WebGL2 ist nicht verfügbar.");
 
-  // --- Quelltext zusammensetzen -------------------------------------------
-  const { header, body } = parseIsf(fragment);
-  const vertexBody =
-    parseIsf(vertex).body.trim() || "void main () { isf_vertShaderInit(); }";
-
-  const inputs = [];
-  for (const input of header?.INPUTS ?? []) {
-    if (!ISF_TYPES[input.TYPE]) {
-      console.warn(
-        `isfShader: ISF-TYPE "${input.TYPE}" wird nicht unterstützt (${input.NAME})`,
-      );
-      continue;
-    }
-    inputs.push(input);
-  }
-
-  const declarations = inputs
-    .map((input) => `uniform ${ISF_TYPES[input.TYPE].glsl} ${input.NAME};`)
-    .join("\n");
-
-  // gl_FragColor/gl_FragData gibt es in GLSL ES 3.0 nicht mehr. Statt eines
-  // #define auf den gl_-Namen (das nicht jeder Treiber akzeptiert) wird der Name
-  // im Body umgeschrieben und hier als out deklariert.
-  const glslBody = body.replace(/\bgl_Frag(Color|Data)\b/g, "isf_out");
-
-  const fragmentSource = `${PREAMBLE}
-uniform vec2 uResolution;
-uniform float uTime;
-${declarations}
-
-in vec2 vUv;
-out vec4 isf_out;
-
-// ISF-Namen auf das abbilden, was WebGL2 ohnehin mitbringt.
-#define RENDERSIZE uResolution
-#define TIME uTime
-#define isf_FragNormCoord vec2(gl_FragCoord.x / uResolution.x, 1.0 - gl_FragCoord.y / uResolution.y)
-#define PI 3.141592653589793
-#define TWOPI 6.283185307179586
-#define HALFPI 1.5707963267948966
-
-${glslBody}`;
-
-  const vertexSource = `${PREAMBLE}
-in vec2 aPos;
-out vec2 vUv;
-
-// In ISF ruft jeder Vertex-Shader das auf; hier baut es das Fullscreen-Quad.
-void isf_vertShaderInit () {
-  vUv = aPos * 0.5 + 0.5;
-  gl_Position = vec4(aPos, 0.0, 1.0);
-}
-
-${vertexBody}`;
-
-  const vertexShader = compile(
-    gl,
-    gl.VERTEX_SHADER,
-    vertexSource,
-    "Vertex-Shader",
-  );
+  const vertexShader = compile(gl, gl.VERTEX_SHADER, vertex, "Vertex-Shader");
   const fragmentShader = compile(
     gl,
     gl.FRAGMENT_SHADER,
-    fragmentSource,
+    fragment,
     "Fragment-Shader",
   );
 
@@ -220,13 +132,8 @@ ${vertexBody}`;
     );
   }
 
-  const locations = {
-    uResolution: gl.getUniformLocation(program, "uResolution"),
-    uTime: gl.getUniformLocation(program, "uTime"),
-  };
-  for (const input of inputs) {
-    locations[input.NAME] = gl.getUniformLocation(program, input.NAME);
-  }
+  const uTime = gl.getUniformLocation(program, "uTime");
+  const uResolution = gl.getUniformLocation(program, "uResolution");
 
   // Ein Dreieck-Strip über den ganzen Screen, plus Attribut-Setup im VAO.
   const vao = gl.createVertexArray();
@@ -246,43 +153,23 @@ ${vertexBody}`;
   gl.bindVertexArray(null);
 
   // --- Parameter ----------------------------------------------------------
+  /** Aktuelle Werte, Name -> Wert. */
   const params = {};
-  for (const input of inputs) {
-    params[input.NAME] = input.DEFAULT ?? ISF_TYPES[input.TYPE].default;
-  }
-
-  function writeParam(input, value) {
-    const location = locations[input.NAME];
-    switch (input.TYPE) {
-      case "float":
-        gl.uniform1f(location, value);
-        break;
-      case "long":
-        gl.uniform1i(location, value | 0);
-        break;
-      case "bool":
-      case "event":
-        gl.uniform1i(location, value ? 1 : 0);
-        break;
-      case "point2D":
-        gl.uniform2fv(location, value);
-        break;
-      case "color":
-        gl.uniform4fv(location, value);
-        break;
-    }
-  }
+  /** Name -> WebGLUniformLocation (null, wenn es das Uniform nicht gibt). */
+  const locations = new Map();
 
   function setParams(values) {
     for (const [name, value] of Object.entries(values)) {
-      const input = inputs.find((candidate) => candidate.NAME === name);
-      if (!input) {
-        console.warn(
-          `isfShader: Parameter "${name}" gibt es in diesem Shader nicht`,
-        );
-        continue;
+      let location = locations.get(name);
+      if (location === undefined) {
+        location = gl.getUniformLocation(program, name) ?? null;
+        locations.set(name, location);
+        if (!location) {
+          console.warn(`shader: Uniform "${name}" gibt es im Shader nicht`);
+        }
       }
-      params[name] = clampToInput(input, value);
+      if (!location) continue;
+      params[name] = value;
     }
     return params;
   }
@@ -323,10 +210,10 @@ ${vertexBody}`;
   function render() {
     gl.useProgram(program);
     gl.bindVertexArray(vao);
-    gl.uniform2f(locations.uResolution, canvas.width, canvas.height);
-    gl.uniform1f(locations.uTime, time);
-    for (const input of inputs) {
-      writeParam(input, params[input.NAME]);
+    gl.uniform2f(uResolution, canvas.width, canvas.height);
+    gl.uniform1f(uTime, time);
+    for (const [name, value] of Object.entries(params)) {
+      writeUniform(gl, locations.get(name), value);
     }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
@@ -409,10 +296,10 @@ ${vertexBody}`;
   }
 
   resize();
-  setParams(initialParams);
+  setParams({ ...DEFAULTS, ...initialParams });
 
   return {
-    /** Aktuelle Werte aller ISF-INPUTS. */
+    /** Aktuelle Werte aller Shader-Parameter. */
     params,
     setParam(name, value) {
       return setParams({ [name]: value });

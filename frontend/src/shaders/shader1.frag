@@ -1,73 +1,25 @@
-/*{
-  "CREDIT": "by mojovideotech",
-  "DESCRIPTION": "",
-  "CATEGORIES": [],
-  "INPUTS": [
-    {
-      "MAX": [
-        100,
-        100
-      ],
-      "MIN": [
-        -100,
-        -100
-      ],
-      "DEFAULT": [
-        25,
-        25
-      ],
-      "NAME": "mu",
-      "TYPE": "point2D"
-    },
-    {
-      "NAME": "level1",
-      "TYPE": "float",
-      "DEFAULT": 3.6,
-      "MIN": -5,
-      "MAX": 10
-    },
-    {
-      "NAME": "level2",
-      "TYPE": "float",
-      "DEFAULT": 6,
-      "MIN": -5,
-      "MAX": 10
-    },
-    {
-      "NAME": "objectColorLight",
-      "TYPE": "color",
-      "DEFAULT": [0.8392, 1.0, 0.9647, 1.0]
-    },
-    {
-      "NAME": "objectColorDark",
-      "TYPE": "color",
-      "DEFAULT": [0.2157, 0.2118, 0.2235, 1.0]
-    },
-    {
-      "NAME": "backgroundColor",
-      "TYPE": "color",
-      "DEFAULT": [0.0667, 0.0745, 0.0706, 1.0]
-    },
-    {
-      "NAME": "center",
-      "TYPE": "float",
-      "DEFAULT": 0.95,
-      "MIN": -3,
-      "MAX": 3
-    },
-    {
-      "NAME": "foci",
-      "TYPE": "float",
-      "DEFAULT": 1.21,
-      "MIN": -3,
-      "MAX": 3
-    }
-  ]
-}*/
+#version 300 es
+precision highp float;
 
 // AlgorithmAtTheEgdeOfTheUniverse by mojovideotech 2015-05-29
 // starting point :
 // http://glslsandbox.com/e#25371.0
+
+// Vom Renderer selbst gesetzt (siehe shader.js).
+uniform vec2 uResolution; // Canvas-Größe in Pixeln
+uniform float uTime;      // Sekunden seit Start
+
+// Shader-Parameter; die Startwerte stehen in DEFAULTS (shader.js).
+uniform vec2 mu;               // Kameraposition
+uniform float level1;          // Radius Kugel 1
+uniform float level2;          // Radius Kugel 2
+uniform vec4 objectColorLight; // beleuchteter Grundton
+uniform vec4 objectColorDark;  // Schattenton
+uniform vec4 backgroundColor;  // Hintergrund
+uniform float center;          // Bildausschnitt
+uniform float foci;            // Brennweite
+
+out vec4 fragColor;
 
 const vec3 lightDir = vec3(-2.5, 1.0, 1.5);
 
@@ -109,8 +61,8 @@ float distSp2(vec3 pos)
 
 float distanceFunction(vec3 pos)
 {
-	float d1 = distSp1( rotateY( trans(pos,2.0), TIME * 0.05 ) );
-	float d2 = distSp2( rotateY( trans(pos,2.0), TIME * 0.05 ) );
+	float d1 = distSp1( rotateY( trans(pos,2.0), uTime * 0.05 ) );
+	float d2 = distSp2( rotateY( trans(pos,2.0), uTime * 0.05 ) );
 	return min(d1, d2);
 }
  
@@ -128,7 +80,7 @@ vec3 getNormal(vec3 p)
  
 void main()
 {
-  	vec2 pos = gl_FragCoord.xy / RENDERSIZE.xy;
+  	vec2 pos = gl_FragCoord.xy / uResolution.xy;
         pos = pos - center; //centered
   	vec3 camPos = vec3(1.0,mu);
     //vec3 camPos = vec3(0.0, 1.0, -1.0);
@@ -161,5 +113,5 @@ void main()
 	    	color = backgroundColor.rgb;
 	}
 	
-	gl_FragColor = vec4(color, 1.0);
+	fragColor = vec4(color, 1.0);
 }

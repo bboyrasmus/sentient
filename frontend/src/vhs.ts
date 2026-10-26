@@ -159,8 +159,8 @@ export interface VHSElements {
   /** Canvas the WebGL effect renders to. */
   output: HTMLCanvasElement;
   /**
-   * Optional animated layer drawn *behind* the captured content – an ISF
-   * shader, typically. It is read as a texture every frame, which keeps the
+   * Optional animated layer drawn *behind* the captured content – a shader,
+   * typically. It is read as a texture every frame, which keeps the
    * content capture (an expensive full-page readback) tied to real DOM
    * changes only; putting an animating canvas inside `content` instead would
    * force that capture on every single frame.
@@ -329,7 +329,7 @@ void main () {
 
   vec4 base = tape(uvn);
 
-  // Backdrop (z. B. der ISF-Shader) hinter den abgegriffenen Inhalt legen:
+  // Backdrop (z. B. der Raymarch-Shader) hinter den abgegriffenen Inhalt legen:
   // er scheint überall dort durch, wo die Seite durchsichtig ist.
   if (uBackdropMix > 0.0) {
     vec4 behind = texture(uBackdrop, vec2(uvn.x, 1.0 - uvn.y));

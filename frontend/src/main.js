@@ -6,7 +6,7 @@ import {
   setVolume,
   volumeToGain,
 } from "./audio.js";
-import { createIsfShader } from "./isfShader.js";
+import { createShader } from "./shader.js";
 import { gsap } from "gsap";
 
 // Elemente
@@ -199,9 +199,9 @@ function showResult(result) {
   );
 }
 
-// --- ISF-Shader (Ebene hinter der UI, unter dem VHS-Effekt) --------------
-// Der Canvas liegt in #page. Damit wird er zusammen mit der UI vom VHS-Effekt
-// abgegriffen und verzerrt, statt daneben zu liegen.
+// --- Shader (Ebene hinter der UI, unter dem VHS-Effekt) ------------------
+// Der Canvas liegt hinter #page; der VHS-Effekt bekommt ihn als Backdrop
+// gereicht, sodass er mitverzerrt wird, statt daneben zu liegen.
 
 // Farbpaletten je dominanter Emotion: [hell, dunkel, Hintergrund].
 // Die Schlüssel sind genau die Werte, die /api/classify als `dominant` liefert.
@@ -214,7 +214,7 @@ const PALETTES = {
   zorn: ["#D80404", "#751F00", "#020402"],
 };
 
-/** "#RRGGBB" -> [r, g, b, 1], das Format, das ein ISF-color-Input erwartet. */
+/** "#RRGGBB" -> [r, g, b, 1], das Format, das der Shader als vec4 erwartet. */
 function hexToRgba(hex) {
   const value = Number.parseInt(hex.slice(1), 16);
   return [
@@ -225,9 +225,9 @@ function hexToRgba(hex) {
   ];
 }
 
-// Die Input-Namen stehen im JSON-Header von shader1.frag: objectColorLight ist
-// der beleuchtete Grundton, objectColorDark der Schattenton, backgroundColor
-// der Hintergrund. Fehlt eine Emotion, bleibt es bei der trauer-Palette.
+// Die Uniform-Namen stehen in shader1.frag: objectColorLight ist der
+// beleuchtete Grundton, objectColorDark der Schattenton, backgroundColor der
+// Hintergrund. Fehlt eine Emotion, bleibt es bei der trauer-Palette.
 function paletteParams(emotion) {
   const [light, dark, background] = PALETTES[emotion] ?? PALETTES.trauer;
   return {
@@ -237,20 +237,20 @@ function paletteParams(emotion) {
   };
 }
 
-let isfShader = null;
+let shader = null;
 
 // Die dominante Emotion färbt den Shader: die drei PALETTES-Farben gehen als
-// ISF-color-INPUTS objectColorLight/objectColorDark/backgroundColor hinein
-// (Namen siehe JSON-Header von shader1.frag). Unbekannte Emotion -> Header-Default.
+// Uniforms objectColorLight/objectColorDark/backgroundColor hinein (Namen siehe
+// shader1.frag). Unbekannte Emotion -> DEFAULTS aus shader.js.
 //
 // @returns {boolean} ob der Shader läuft – createAppearTimeline() legt den
 //   Hintergrund nur frei, wenn dort auch wirklich etwas ist.
 function showShader(emotion) {
-  if (!isfShader) {
+  if (!shader) {
     try {
       // Erst hier erzeugen: vor dem ersten Abschicken kostet der Raymarch
       // weder GPU-Zeit noch einen WebGL-Kontext.
-      isfShader = createIsfShader(shaderCanvas, {
+      shader = createShader(shaderCanvas, {
         // Der Shader deckt den ganzen Screen ab und wird vom VHS ohnehin
         // hochskaliert und von Grain/Scanlines überlagert – hohe Auflösung
         // kostet also nur. Diese Werte sind der Hebel, wenn es irgendwo ruckelt.
@@ -259,16 +259,16 @@ function showShader(emotion) {
         fps: 30,
       });
     } catch (error) {
-      console.error("ISF-Shader konnte nicht gestartet werden:", error);
+      console.error("Shader konnte nicht gestartet werden:", error);
       return false;
     }
   }
 
   // Farben aus der dominanten Emotion setzen – auch bei erneutem Abschicken,
   // dann wechselt die Palette im laufenden Shader.
-  isfShader.setParams(paletteParams(emotion));
+  shader.setParams(paletteParams(emotion));
 
-  isfShader.start(); // Loop läuft sofort -> Bewegung schon während des Fades
+  shader.start(); // Loop läuft sofort -> Bewegung schon während des Fades
 
   // Das Erscheinen selbst (Hintergrund ausblenden, VHS-Backdrop hochziehen)
   // macht createAppearTimeline(), damit Shader und Formular synchron laufen.
