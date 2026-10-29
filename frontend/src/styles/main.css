@@ -1,6 +1,6 @@
 :root {
   --black: #0f1115;
-  --white: #e7e9ee;
+  --white: #dbf5c7;
 }
 
 * {
@@ -18,13 +18,15 @@ body {
   height: 100vh;
 }
 
-header {
-  padding: 12px 16px;
-  font-weight: 600;
-  font-size: x-large;
-  /* über der Shader-Ebene */
-  position: relative;
-  z-index: 1;
+.logo {
+  position: absolute;
+  top: -24px;
+  left: 16px;
+  z-index: 1; /* über der Shader-Ebene */
+  display: block;
+  height: 150px;
+  width: auto;
+  object-fit: contain;
 }
 
 #page {
@@ -188,7 +190,7 @@ header {
   width: 40%;
   height: 60px;
   background-color: #0f1115;
-  border-color: #e7e9ee;
+  border-color: var(--white);
   border-radius: 3px;
   padding: 8px;
   color: var(--white);
@@ -197,6 +199,7 @@ header {
 #confirm {
   font-family: "Jetbrains Mono", monospace;
   width: 30%;
+  background-color: var(--white);
   font-size: large;
   box-shadow: none;
   border-radius: 3px;
