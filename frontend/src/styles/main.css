@@ -1,11 +1,22 @@
 :root {
-  --black: #0f1115;
+  --black: #020202;
   --white: #dbf5c7;
+  --orange: #c45408;
+  --green: #477459;
 }
 
 * {
   margin: 0px;
   box-sizing: border-box;
+}
+
+::selection {
+  color: var(--white);
+  background: var(--orange);
+}
+
+:focus {
+  border-color: var(--orange);
 }
 
 body {
@@ -48,8 +59,8 @@ body {
   inset: 0;
   z-index: 0;
   background-color: var(--black);
-  background-image: url("../assets/background.svg");
-  background-position: center;
+  background-image: url("../../image-mesh-gradient.png");
+  background-position: center top;
   background-size: cover;
   background-repeat: no-repeat;
   opacity: var(--page-bg-opacity);
@@ -73,7 +84,7 @@ body {
   position: absolute;
   top: 16px;
   right: 16px;
-  z-index: 1; /* über der Shader-Ebene */
+  z-index: 2; /* über der Shader-Ebene */
   display: flex;
   align-items: center;
   gap: 10px;
@@ -189,16 +200,22 @@ body {
   font-size: large;
   width: 40%;
   height: 60px;
-  background-color: #0f1115;
+  background-color: transparent;
+  backdrop-filter: blur(60px);
   border-color: var(--white);
   border-radius: 3px;
   padding: 8px;
+  color: var(--black);
+}
+
+#input::placeholder {
   color: var(--white);
 }
 
 #confirm {
   font-family: "Jetbrains Mono", monospace;
   width: 30%;
+  color: var(--black);
   background-color: var(--white);
   font-size: large;
   box-shadow: none;
