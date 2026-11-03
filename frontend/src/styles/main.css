@@ -181,12 +181,67 @@ body {
   font-weight: 600;
 }
 
-/* Das Formular. Das Auflösen nach dem Abschicken macht die GSAP-Timeline in
-   main.js, deshalb hier kein transition. */
-.main {
-  position: relative;
-  z-index: 1; /* über der Shader-Ebene */
+/* Einstieg: mittig im Bildschirm und *über* dem Seitenhintergrund. #page::before
+   ist positioniert (z-index: 0), deshalb braucht die Warnung als statisches
+   Element sonst kein eigenes z-index – ohne `position` läge sie unter dem
+   Hintergrund und im VHS-Capture unsichtbar darunter. */
+#warning {
+  position: absolute;
+  /* Zentrierung ohne `transform`: GSAP schreibt beim Rauszoomen `scale` in
+     dasselbe Style-Attribut und würde ein CSS-translate überschreiben.
+     `inset: 0` + `margin: auto` zentriert genauso, lässt transform aber frei. */
+  inset: 0;
+  margin: auto;
+  z-index: 2;
+  font-family: "Jetbrains Mono", monospace;
+  font-size: large;
+  width: 30vw;
+  max-width: 90vw;
+  max-height: 90vh;
+  overflow-y: auto;
+  height: fit-content;
   display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  background-color: transparent;
+  backdrop-filter: blur(60px);
+  border-style: solid;
+  border-color: var(--white);
+  border-radius: 3px;
+  padding: 16px;
+  color: var(--white);
+}
+
+#warning > p {
+  width: 100%;
+  text-align: left;
+}
+
+#warning > button {
+  width: 100%;
+  color: var(--black);
+  background-color: var(--white);
+  font-family: "Jetbrains Mono", monospace;
+  font-size: large;
+  box-shadow: none;
+  border-radius: 3px;
+  border-style: solid;
+  border: none;
+  padding: 8px;
+  cursor: cell;
+  margin-top: 20px;
+}
+
+/* Anfangs versteckt: erst nach "Los gehts!" in der Warnung wird es sichtbar.
+   Eingeblendet wird es über ein inline `display: flex`, das die Reveal-Timeline
+   in main.js setzt – deshalb hier kein zweites `display`, das es überschreibt. */
+.main {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   flex-direction: column;
   justify-content: center;
   align-items: center;

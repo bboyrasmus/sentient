@@ -137,6 +137,38 @@ if (volumeSlider) {
   );
 }
 
+// --- Einstieg: Warnung -> Formular ---------------------------------------
+// Beim Besuch der Seite ist nur die Warnung zu sehen (CSS: .main ist
+// display: none). Erst der Klick auf "Los gehts!" blendet sie aus und das
+// Eingabefeld ein. Beide Elemente liegen in #page und laufen damit durch den
+// VHS-Capture wie der Rest der UI.
+const warning = document.querySelector("#warning");
+const warningButton = warning?.querySelector("button");
+
+function revealForm() {
+  if (!warning || !form) return;
+
+  gsap
+    .timeline({ defaults: { ease: EASE } })
+    // Rauszoomen wie das Formular beim Abschicken (createAppearTimeline):
+    // scale 2 schiebt die Warnung am Betrachter vorbei, dazu faded sie aus.
+    .to(warning, {
+      opacity: 0,
+      scale: 1.5,
+      duration: 0.5,
+      pointerEvents: "none", // während des Fades nicht mehr klickbar
+    })
+    .set(warning, { display: "none" })
+    .set(form, { display: "flex" })
+    .fromTo(
+      form,
+      { opacity: 0 },
+      { opacity: 1, duration: 0.6, onComplete: () => input?.focus() },
+    );
+}
+
+warningButton?.addEventListener("click", revealForm);
+
 // --- API -----------------------------------------------------------------
 async function getClassification(message) {
   try {
@@ -298,14 +330,14 @@ form.addEventListener("submit", async (e) => {
 const VHS_BASE = {
   speed: 0.05,
   wave: 1,
-  jitter: 0.2,
+  jitter: 0.15,
   crease: 0.1,
   switching: 0.15,
   bloom: 0.4,
   aberration: 2,
   acBeat: 1,
   grain: 0.05,
-  scanlines: 0.25,
+  scanlines: 0.2,
   vignette: 0.25,
   barrel: 0,
   saturation: 1,
