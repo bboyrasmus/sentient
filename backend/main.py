@@ -59,7 +59,8 @@ def classify(req: ClassifyRequest):
                         "angst": "panik, schrecken, besorgnis",
                         "liebe": "zuneigung, vertrauen, liebe",
                         "trauer": "melancholie, verzweiflung, einsamkeit",
-                        "zorn": "hass, wut, empörung"
+                        "zorn": "hass, wut, empörung",
+                        "neutral": "nichts, keine emotion, unspezifisch"
                     }
         },
     }
