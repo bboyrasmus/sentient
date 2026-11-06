@@ -17,7 +17,7 @@ const form = document.querySelector("form.main");
 const input = document.querySelector("#input");
 const volumeSlider = document.querySelector("#volume-slider");
 const volumeValue = document.querySelector("#volume-value");
-const shaderCanvas = document.querySelector("#c");
+const shaderLayer = document.querySelector("#c");
 const resultReadout = document.querySelector("#result");
 const video = document.querySelector(".video");
 
@@ -232,8 +232,9 @@ function showResult(result) {
 }
 
 // --- Shader (Ebene hinter der UI, unter dem VHS-Effekt) ------------------
-// Der Canvas liegt hinter #page; der VHS-Effekt bekommt ihn als Backdrop
-// gereicht, sodass er mitverzerrt wird, statt daneben zu liegen.
+// `#c` ist der Container der Shader-Ebene. Den eigentlichen Canvas legt der
+// Shader selbst hinein; er wird dem VHS-Effekt als Backdrop gereicht, sodass
+// er mitverzerrt wird, statt daneben zu liegen.
 
 // Farbpaletten je dominanter Emotion: [hell, dunkel, Hintergrund].
 // Die Schlüssel sind genau die Werte, die /api/classify als `dominant` liefert.
@@ -257,9 +258,10 @@ function hexToRgba(hex) {
   ];
 }
 
-// Die Uniform-Namen stehen in shader1.frag: objectColorLight ist der
-// beleuchtete Grundton, objectColorDark der Schattenton, backgroundColor der
-// Hintergrund. Fehlt eine Emotion, bleibt es bei der trauer-Palette.
+// Die Schlüssel sind die, die shader.js in setParams() versteht:
+// objectColorLight ist der helle Grundton, objectColorDark der dunkle,
+// backgroundColor der Hintergrund. Fehlt eine Emotion, bleibt es bei der
+// trauer-Palette.
 function paletteParams(emotion) {
   const [light, dark, background] = PALETTES[emotion] ?? PALETTES.trauer;
   return {
@@ -272,28 +274,31 @@ function paletteParams(emotion) {
 let shader = null;
 
 // Die dominante Emotion färbt den Shader: die drei PALETTES-Farben gehen als
-// Uniforms objectColorLight/objectColorDark/backgroundColor hinein (Namen siehe
-// shader1.frag). Unbekannte Emotion -> DEFAULTS aus shader.js.
+// objectColorLight/objectColorDark/backgroundColor in setParams() (siehe
+// shader.js) und werden dort auf die Palette der Engine abgebildet. Unbekannte
+// Emotion -> Farben aus BASE_SETTINGS (shader.js).
 //
 // @returns {boolean} ob der Shader läuft – createAppearTimeline() legt den
 //   Hintergrund nur frei, wenn dort auch wirklich etwas ist.
 function showShader(emotion) {
   if (!shader) {
     try {
-      // Erst hier erzeugen: vor dem ersten Abschicken kostet der Raymarch
+      // Erst hier erzeugen: vor dem ersten Abschicken kostet der Shader
       // weder GPU-Zeit noch einen WebGL-Kontext.
-      shader = createShader(shaderCanvas, {
+      shader = createShader(shaderLayer, {
         // Der Shader deckt den ganzen Screen ab und wird vom VHS ohnehin
         // hochskaliert und von Grain/Scanlines überlagert – hohe Auflösung
         // kostet also nur. Diese Werte sind der Hebel, wenn es irgendwo ruckelt.
         maxPixelRatio: 1,
-        maxPixels: 1_200_000,
-        fps: 30,
       });
     } catch (error) {
       console.error("Shader konnte nicht gestartet werden:", error);
       return false;
     }
+
+    // Ab jetzt liest der VHS-Effekt den Shader-Canvas als Backdrop-Textur:
+    // er läuft durch dieselbe Verzerrung wie die UI.
+    vhs?.setBackdrop?.(shader.canvas);
   }
 
   // Farben aus der dominanten Emotion setzen – auch bei erneutem Abschicken,
@@ -370,10 +375,7 @@ if (supportsHtmlInCanvas()) {
   source.appendChild(page);
   page.setAttribute("drawable", ""); // prepareHtmlInCanvas setzt das ohnehin
 
-  vhs = createVHS(
-    { source, content: page, output, backdrop: shaderCanvas },
-    VHS_BASE,
-  );
+  vhs = createVHS({ source, content: page, output }, VHS_BASE);
 
   if (vhs) {
     input.addEventListener("keydown", punchVHS);
@@ -384,6 +386,14 @@ if (supportsHtmlInCanvas()) {
     output.remove();
   }
 } else {
-  // Kein HTML-in-Canvas: normales Rendering
+  // Kein HTML-in-Canvas: normales Rendering. Der VHS-Effekt braucht diese
+  // experimentelle Browser-Funktion (CanvasRenderingContext2D.drawElementImage),
+  // sonst gibt es keinen Seitenabgriff – und damit auch keinen Effekt auf dem
+  // Shader. Deshalb hier deutlich sagen, warum nichts tape-t:
+  console.warn(
+    "VHS-Effekt aus: Dieser Browser kann HTML nicht in ein Canvas zeichnen " +
+      "(experimentelles HTML-in-Canvas / CanvasDrawElement, in Chrome per " +
+      "chrome://flags freischaltbar). Shader und UI laufen ungefiltert.",
+  );
   output.remove();
 }

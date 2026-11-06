@@ -300,11 +300,12 @@ body {
   pointer-events: none; /* Klicks gehen an Input/Form darunter */
 }
 
-/* Shader-Ebene. Liegt als eigene Fläche *unter* #page – deren Hintergrund
-   (#page::before) beim Abschicken ausblendet, sodass der Shader durchscheint.
-   Der VHS-Effekt bekommt denselben Canvas als Backdrop-Textur gereicht und
-   bleibt damit die oberste Ebene, ohne dass der Shader im abgegriffenen
-   Inhalt liegt. */
+/* Shader-Ebene. Container (kein Canvas mehr): der Shader legt seinen eigenen
+   Canvas hinein und füllt ihn randlos aus. Sie liegt als eigene Fläche *unter*
+   #page – deren Hintergrund (#page::before) blendet beim Abschicken aus, sodass
+   der Shader durchscheint. Der VHS-Effekt bekommt den Canvas als
+   Backdrop-Textur gereicht und bleibt damit die oberste Ebene, ohne dass der
+   Shader im abgegriffenen Inhalt liegt. */
 #c {
   position: fixed;
   inset: 0;
@@ -313,4 +314,5 @@ body {
   display: block;
   z-index: 0;
   pointer-events: none; /* Klicks gehen an die UI darüber */
+  overflow: hidden; /* der Shader-Canvas darf überstehen, nicht scrollen */
 }

@@ -174,6 +174,11 @@ export interface VHSElements {
 export interface VHSInstance {
   /** Update effect options live. */
   setOptions: (options: VHSOptions) => void;
+  /**
+   * Replace the animated backdrop canvas. The shader is mounted lazily, so it
+   * is handed over only after it exists. `null` removes the backdrop again.
+   */
+  setBackdrop: (canvas: HTMLCanvasElement | null) => void;
   /** Re-read canvas size. Call when the element is resized. */
   resize: () => void;
   /**
@@ -283,6 +288,25 @@ vec4 tape (vec2 p) {
   return texture(uContent, vec2(p.x, 1.0 - p.y));
 }
 
+/**
+ * Was an dieser Stelle auf dem Bildschirm steht: abgegriffener Inhalt über dem
+ * Backdrop (dem Shader). Der Backdrop scheint überall dort durch, wo die Seite
+ * durchsichtig ist.
+ *
+ * Jede Abtastung nimmt diesen Weg – auch die Bloom-Taps. Würden die nur den
+ * Inhalt lesen, verschneidet der Bloom den Shader mit Schwarz: die UI bliebe
+ * hell, der Hintergrund würde dunkler und bekäme keinen Glow.
+ */
+vec4 scene (vec2 p) {
+  vec4 content = tape(p);
+  if (uBackdropMix <= 0.0) return content;
+  vec4 behind = texture(uBackdrop, vec2(p.x, 1.0 - p.y));
+  return vec4(
+    mix(behind.rgb, content.rgb, content.a),
+    max(content.a, behind.a * uBackdropMix)
+  );
+}
+
 void main () {
   vec2 uv = vUv;
   if (uv.x > uMaxX) {
@@ -327,17 +351,7 @@ void main () {
   uvn.y += snPhase * 0.3;
   uvn.x += snPhase * ((lineNoise - 0.5) * 0.2);
 
-  vec4 base = tape(uvn);
-
-  // Backdrop (z. B. der Raymarch-Shader) hinter den abgegriffenen Inhalt legen:
-  // er scheint überall dort durch, wo die Seite durchsichtig ist.
-  if (uBackdropMix > 0.0) {
-    vec4 behind = texture(uBackdrop, vec2(uvn.x, 1.0 - uvn.y));
-    base = vec4(
-      mix(behind.rgb, base.rgb, base.a),
-      max(base.a, behind.a * uBackdropMix)
-    );
-  }
+  vec4 base = scene(uvn);
 
   vec3 col = base.rgb;
   col *= 1.0 - tcPhase;
@@ -348,7 +362,7 @@ void main () {
     float px = uAberration / max(uResolution.x, 1.0);
     vec3 bloomSum = vec3(0.0);
     for (int i = -8; i <= 2; i++) {
-      vec3 s = tape(uvn + vec2(float(i) * px, 0.0)).rgb;
+      vec3 s = scene(uvn + vec2(float(i) * px, 0.0)).rgb;
       if (i >= -4) bloomSum.r += s.r;
       if (i >= -6 && i <= 0) bloomSum.g += s.g;
       if (i <= -2) bloomSum.b += s.b;
@@ -403,7 +417,8 @@ export function createVHS(
   options: VHSOptions = {},
 ): VHSInstance | null {
   const config = { ...DEFAULTS, ...options };
-  const { source, content, output, backdrop } = elements;
+  const { source, content, output } = elements;
+  let backdrop = elements.backdrop ?? null;
 
   const gl = output.getContext("webgl2", {
     alpha: true,
@@ -491,24 +506,30 @@ export function createVHS(
   );
 
   // Optionaler Backdrop (animierter Shader): eigene Textur auf Einheit 1.
-  const backdropTexture = backdrop ? gl.createTexture() : null;
-  if (backdropTexture) {
-    gl.bindTexture(gl.TEXTURE_2D, backdropTexture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texImage2D(
-      gl.TEXTURE_2D,
+  // Die Textur entsteht erst, wenn wirklich ein Backdrop gesetzt ist – der
+  // Shader wird erst beim Abschicken des Formulars erzeugt.
+  let backdropTexture: WebGLTexture | null = null;
+
+  function ensureBackdropTexture(): WebGLTexture {
+    if (backdropTexture) return backdropTexture;
+    backdropTexture = gl!.createTexture()!;
+    gl!.bindTexture(gl!.TEXTURE_2D, backdropTexture);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MIN_FILTER, gl!.LINEAR);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MAG_FILTER, gl!.LINEAR);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_S, gl!.CLAMP_TO_EDGE);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_T, gl!.CLAMP_TO_EDGE);
+    gl!.texImage2D(
+      gl!.TEXTURE_2D,
       0,
-      gl.RGBA,
+      gl!.RGBA,
       1,
       1,
       0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
+      gl!.RGBA,
+      gl!.UNSIGNED_BYTE,
       new Uint8Array([0, 0, 0, 0]),
     );
+    return backdropTexture;
   }
 
   let contentMaxX = 1;
@@ -585,9 +606,11 @@ export function createVHS(
    * Shader-Canvas, kein Zurücklesen der Seite. Nur wenn er auch gebraucht wird.
    */
   function uploadBackdrop() {
-    if (!backdropTexture || !backdrop || config.backdrop <= 0) return;
+    if (!backdrop || config.backdrop <= 0) return;
+    if (backdrop.width < 1 || backdrop.height < 1) return;
+    const texture = ensureBackdropTexture();
     gl!.activeTexture(gl!.TEXTURE1);
-    gl!.bindTexture(gl!.TEXTURE_2D, backdropTexture);
+    gl!.bindTexture(gl!.TEXTURE_2D, texture);
     gl!.texImage2D(
       gl!.TEXTURE_2D,
       0,
@@ -725,6 +748,10 @@ export function createVHS(
   intersection.observe(output);
 
   return {
+    setBackdrop(next) {
+      backdrop = next;
+      start();
+    },
     setOptions(next) {
       if (
         !Object.entries(next).some(
