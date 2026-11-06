@@ -316,3 +316,38 @@ body {
   pointer-events: none; /* Klicks gehen an die UI darüber */
   overflow: hidden; /* der Shader-Canvas darf überstehen, nicht scrollen */
 }
+
+/* Debug-Leiste (?debug). Liegt direkt in <body> statt in #page, damit sie nicht
+   durch den VHS-Abgriff läuft und immer klickbar bleibt. */
+#shader-debug {
+  position: fixed;
+  z-index: 2; /* über #vhs-output (z-index 1) */
+  top: 16px;
+  left: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 46ch;
+}
+
+#shader-debug button {
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 6px 10px;
+  color: var(--white);
+  background: rgb(0 0 0 / 55%);
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+#shader-debug button:hover {
+  border-color: var(--white);
+}
+
+#shader-debug button[aria-pressed="true"] {
+  color: var(--black);
+  background: var(--white);
+}

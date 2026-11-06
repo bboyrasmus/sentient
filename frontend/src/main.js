@@ -21,6 +21,12 @@ const shaderLayer = document.querySelector("#c");
 const resultReadout = document.querySelector("#result");
 const video = document.querySelector(".video");
 
+// Debug-Modus: `?debug` bzw. `?debug=zorn` (siehe unten). Wird schon hier
+// gebraucht, damit im Debug keine Ambient-Musik anläuft.
+const query = new URLSearchParams(location.search);
+const DEBUG = query.has("debug");
+const DEBUG_EMOTION = query.get("debug") || null;
+
 // --- Animation (GSAP) ----------------------------------------------------
 const FADE = 1.8;
 const EASE = "power2.inOut";
@@ -37,6 +43,8 @@ function createAppearTimeline({ withShader }) {
   // Der VHS-Backdrop-Mix ist eine Zahl in einem Options-Objekt und kein
   // DOM-Style: GSAP tweened sie über ein Proxy-Objekt mit onUpdate.
   const backdrop = { mix: 0 };
+  // Dasselbe Muster für die Shader-Maske (Breite/Höhe in Bildschirm-Einheiten).
+  const mask = { width: 0, height: 0 };
 
   const timeline = gsap.timeline({ defaults: { ease: EASE } });
 
@@ -52,16 +60,16 @@ function createAppearTimeline({ withShader }) {
     .set(form, { display: "none" });
 
   // 2. Video blendet ein. Erst hier wird es gestartet: sichtbar UND hörbar.
-  timeline
-    .set(video, { display: "block" }, 0)
-    .to(video, { opacity: 1, duration: VIDEO_FADE, onStart: startVideo }, 0);
+  // timeline
+  //   .set(video, { display: "block" }, 0)
+  //   .to(video, { opacity: 1, duration: VIDEO_FADE, onStart: startVideo }, 0);
 
   // Der Shader übernimmt exakt am Ende des Videos. Die Wiedergabe startet mit
   // dem Start der Timeline (startVideo hängt an Position 0), also endet das
   // Video bei videoLength(). Bewusst ohne Warte-Tween: ein positionslos
   // angehängter Tween startet erst nach dem *längsten* Kind – dem Formular-Fade –
   // und erzeugt damit genau diese Lücke.
-  timeline.addLabel("shader", videoLength());
+  timeline.addLabel("shader", 0);
 
   // 3. Shader wird angezeigt
   if (withShader) {
@@ -75,6 +83,22 @@ function createAppearTimeline({ withShader }) {
           mix: 1,
           duration: FADE,
           onUpdate: () => vhs?.setOptions({ backdrop: backdrop.mix }),
+        },
+        "shader",
+      )
+      // Die Maske zieht von 0 auf 200 auf (200 = Länge der kurzen Bildkante):
+      // der Shader wächst aus der Bildmitte heraus, statt hart umzuschalten.
+      .to(
+        mask,
+        {
+          width: 200,
+          height: 200,
+          duration: 6,
+          onUpdate: () =>
+            shader?.setParams({
+              "masks.0.width": mask.width,
+              "masks.0.height": mask.height,
+            }),
         },
         "shader",
       );
@@ -92,7 +116,7 @@ function createAppearTimeline({ withShader }) {
 }
 
 // --- Audio starten -------------------------------------------------------
-initAudio();
+if (!DEBUG) initAudio();
 
 // --- Lautstärke-Regler ---------------------------------------------------
 // Der Regler ist der Master für alles Hörbare: Musik (Tone-Bus in audio.js)
@@ -236,51 +260,136 @@ function showResult(result) {
 // Shader selbst hinein; er wird dem VHS-Effekt als Backdrop gereicht, sodass
 // er mitverzerrt wird, statt daneben zu liegen.
 
-// Farbpaletten je dominanter Emotion: [hell, dunkel, Hintergrund].
-// Die Schlüssel sind genau die Werte, die /api/classify als `dominant` liefert.
-const PALETTES = {
-  ekel: ["#45120C", "#646464", "#383609"],
-  freude: ["#62D84A", "#DAD34A", "#4BD5C2"],
-  angst: ["#A9A8A9", "#3D4D6F", "#263256"],
-  liebe: ["#C97B84", "#DF3629", "#7D2E68"],
-  trauer: ["#D6FFF6", "#373639", "#111312"],
-  zorn: ["#D80404", "#751F00", "#020402"],
+// Ein Preset je Emotion
+//
+// colors: [color1, color2, color3] als Hex für die Palette
+// params: beliebige Shader-Parameter aus BASE_SETTINGS (shader.js), auch
+//         verschachtelt ({ lens: { spread: 0.4 } }). Was hier nicht steht,
+//         behält den Startwert aus shader.js.
+const PRESETS = {
+  trauer: {
+    colors: ["#D6FFF6", "#373639", "#111312"],
+    params: {
+      glow: 28,
+      lightTravel: 30,
+      saturation: 40,
+      grainAmount: 38,
+    },
+  },
+  zorn: {
+    colors: ["#D80404", "#751F00", "#020402"],
+    params: {
+      glow: 90,
+      wobble: 85,
+      chromaSplit: 55,
+      curve: "valley",
+      curveDepth: 55,
+      shading: 55,
+    },
+  },
+  ekel: {
+    colors: ["#45120C", "#646464", "#383609"],
+    params: {
+      glow: 50,
+      grainAmount: 85,
+      grainScale: 85,
+      saturation: 70,
+      softness: 35,
+    },
+  },
+  freude: {
+    colors: ["#62D84A", "#DAD34A", "#4BD5C2"],
+    params: {
+      glow: 50,
+      wobble: 60,
+      secondaryMotion: 55,
+      lightTravel: 92,
+      softness: 85,
+      saturation: 88,
+    },
+  },
+  angst: {
+    colors: ["#A9A8A9", "#3D4D6F", "#263256"],
+    params: {
+      glow: 55,
+      wobble: 78,
+      chromaSplit: 48,
+      grainAmount: 72,
+      shading: 45,
+    },
+  },
+  liebe: {
+    colors: ["#C97B84", "#DF3629", "#7D2E68"],
+    params: {
+      glow: 68,
+      form: "ring",
+      formRound: 80,
+      softness: 88,
+      secondaryMotion: 26,
+      saturation: 80,
+    },
+  },
+  neutral: {
+    colors: ["#AFAFAF", "#353535", "#505050"],
+    params: {},
+  },
 };
 
-/** "#RRGGBB" -> [r, g, b, 1], das Format, das der Shader als vec4 erwartet. */
-function hexToRgba(hex) {
+/** Emotion, deren Preset greift, wenn /api/classify etwas Unbekanntes liefert. */
+const FALLBACK_EMOTION = "neutral";
+
+/** "#RRGGBB" -> [r, g, b] in 0..1; die Engine-Palette kennt kein Alpha. */
+function hexToRgb(hex) {
   const value = Number.parseInt(hex.slice(1), 16);
   return [
     ((value >> 16) & 0xff) / 255,
     ((value >> 8) & 0xff) / 255,
     (value & 0xff) / 255,
-    1,
   ];
 }
 
-// Die Schlüssel sind die, die shader.js in setParams() versteht:
-// objectColorLight ist der helle Grundton, objectColorDark der dunkle,
-// backgroundColor der Hintergrund. Fehlt eine Emotion, bleibt es bei der
-// trauer-Palette.
-function paletteParams(emotion) {
-  const [light, dark, background] = PALETTES[emotion] ?? PALETTES.trauer;
+/**
+ * Verschachtelte Objekte in Punkt-Pfade auflösen, weil setParams() so schreibt:
+ * { lens: { spread: 0.4 } } -> { "lens.spread": 0.4 }.
+ * Arrays bleiben ganz (customColors, masks).
+ */
+function flattenParams(source, prefix = "", out = {}) {
+  for (const [key, value] of Object.entries(source)) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      flattenParams(value, path, out);
+    } else {
+      out[path] = value;
+    }
+  }
+  return out;
+}
+
+/**
+ * Aus einem Preset die Werte für setParams() bauen.
+ *
+ * Erst kommen die Startwerte des Shaders, dann das Preset: so bleibt kein Wert
+ * des vorherigen Durchlaufs hängen (sonst würde z. B. das `glow` von "zorn"
+ * beim nächsten Abschicken mit "liebe" weiterlaufen).
+ */
+function presetParams(emotion) {
+  const preset = PRESETS[emotion] ?? PRESETS[FALLBACK_EMOTION];
+  const [color1, color2, color3] = preset.colors.map(hexToRgb);
   return {
-    objectColorLight: hexToRgba(light),
-    objectColorDark: hexToRgba(dark),
-    backgroundColor: hexToRgba(background),
+    ...shaderDefaults,
+    ...flattenParams(preset.params),
+    // Die vierte Ecke der Engine-Palette bleibt immer neutral.
+    customColors: [color1, color2, color3, [0.5, 0.5, 0.5]],
   };
 }
 
 let shader = null;
+/** Startwerte der Shader-Parameter, flach: "lens.spread" -> 0.97. */
+let shaderDefaults = null;
 
-// Die dominante Emotion färbt den Shader: die drei PALETTES-Farben gehen als
-// objectColorLight/objectColorDark/backgroundColor in setParams() (siehe
-// shader.js) und werden dort auf die Palette der Engine abgebildet. Unbekannte
-// Emotion -> Farben aus BASE_SETTINGS (shader.js).
-//
 // @returns {boolean} ob der Shader läuft – createAppearTimeline() legt den
 //   Hintergrund nur frei, wenn dort auch wirklich etwas ist.
-function showShader(emotion) {
+function showShader(classification) {
   if (!shader) {
     try {
       // Erst hier erzeugen: vor dem ersten Abschicken kostet der Shader
@@ -296,16 +405,18 @@ function showShader(emotion) {
       return false;
     }
 
+    // Startwerte merken: presetParams() setzt sie vor jedem Preset zurück.
+    shaderDefaults = flattenParams(structuredClone(shader.params));
+
     // Ab jetzt liest der VHS-Effekt den Shader-Canvas als Backdrop-Textur:
     // er läuft durch dieselbe Verzerrung wie die UI.
     vhs?.setBackdrop?.(shader.canvas);
   }
 
-  // Farben aus der dominanten Emotion setzen – auch bei erneutem Abschicken,
-  // dann wechselt die Palette im laufenden Shader.
-  shader.setParams(paletteParams(emotion));
+  // Parameter des Presets setzen
+  shader.setParams(presetParams(classification?.dominant));
 
-  shader.start(); // Loop läuft sofort -> Bewegung schon während des Fades
+  shader.start(); // Loop läuft sofort
 
   // Das Erscheinen selbst (Hintergrund ausblenden, VHS-Backdrop hochziehen)
   // macht createAppearTimeline(), damit Shader und Formular synchron laufen.
@@ -325,7 +436,7 @@ form.addEventListener("submit", async (e) => {
   // Shader zuerst erzeugen/starten, dann das Erscheinen animieren. Läuft der
   // Shader nicht, bleibt der Hintergrund stehen – Formular und Ergebnis
   // bekommen trotzdem ihre Animation.
-  const shaderReady = showShader(result?.dominant);
+  const shaderReady = showShader(result);
   showResult(result);
   createAppearTimeline({ withShader: shaderReady }).play();
 });
@@ -396,4 +507,64 @@ if (supportsHtmlInCanvas()) {
       "chrome://flags freischaltbar). Shader und UI laufen ungefiltert.",
   );
   output.remove();
+}
+
+// --- Debug-Modus ---------------------------------------------------------
+// `?debug` zeigt den Shader sofort – ohne Warnung, Video und Formular – und
+// blendet eine Leiste mit den Emotions-Presets ein; `?debug=zorn` startet
+// direkt damit. Gedacht zum Durchprobieren: Preset in PRESETS ändern, neu
+// laden, Emotion anklicken.
+
+/**
+ * Preset anwenden und dabei überspringen, was sonst die Timeline macht
+ * (Maske aufblenden, VHS-Backdrop hochziehen).
+ *
+ * @returns {boolean} ob der Shader läuft
+ */
+function debugShowShader(emotion) {
+  if (!showShader({ dominant: emotion })) return false;
+  // Ohne die Timeline bliebe die Einblend-Maske auf 0, der Shader wäre
+  // unsichtbar. Im Debug-Modus stört sie ohnehin nur.
+  shader.setParams({ masksEnabled: false });
+  // VHS-Backdrop sofort voll, sonst bliebe der Shader hinter der Seite.
+  vhs?.setOptions({ backdrop: 1 });
+  return true;
+}
+
+/** Leiste mit einem Button je Preset; der aktive ist gedrückt. */
+function createEmotionPicker(active) {
+  const picker = document.createElement("div");
+  picker.id = "shader-debug";
+  picker.setAttribute("role", "group");
+  picker.setAttribute("aria-label", "Shader-Debug: dominante Emotion");
+
+  const buttons = Object.keys(PRESETS).map((emotion) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = emotion;
+    button.setAttribute("aria-pressed", String(emotion === active));
+    button.addEventListener("click", () => {
+      debugShowShader(emotion);
+      for (const other of buttons) {
+        other.setAttribute("aria-pressed", String(other === button));
+      }
+    });
+    return button;
+  });
+
+  picker.append(...buttons);
+  return picker;
+}
+
+if (DEBUG) {
+  // Nicht `display: none`: der VHS-Effekt braucht die Breite des Inhalts für
+  // den Abgriff (contentMaxX), die Seite muss also Layout haben.
+  page.style.opacity = "0";
+
+  const emotion = DEBUG_EMOTION ?? FALLBACK_EMOTION;
+  if (debugShowShader(emotion)) {
+    // Zum Ausprobieren in der Konsole: shader.setParams({ glow: 70 })
+    window.shader = shader;
+    document.body.append(createEmotionPicker(emotion));
+  }
 }
