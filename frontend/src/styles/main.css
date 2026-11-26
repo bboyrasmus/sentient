@@ -194,7 +194,7 @@ body {
   margin: auto;
   z-index: 2;
   font-family: "Jetbrains Mono", monospace;
-  font-size: large;
+  font-size: larger;
   width: 30vw;
   max-width: 90vw;
   max-height: 90vh;

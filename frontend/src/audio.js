@@ -1,15 +1,57 @@
 import * as Tone from "tone";
 
 // --- Konstanten ----------------------------------------------------------
-// Platzhalter, bis es echte Emotionen gibt.
+// Neutrales Basis-Preset; gilt auch für unbekannte Emotionen.
 export const DEFAULT_EMOTION = {
   chordNotes: ["C3", "G3", "E4", "B4"],
   saxScale: ["A4", "C5", "D5", "E5", "G5"],
   tempo: 200,
 };
 
+/**
+ * Hintergrundmusik je dominanter Emotion. Gleiche Form wie DEFAULT_EMOTION:
+ * `chordNotes` für das Pad, `saxScale` für die Melodie und `tempo` für den
+ * Abstand der Töne (größer = ruhiger). Neue Emotionen einfach hier ergänzen –
+ * der Rest des Audio-Graphen bleibt unverändert.
+ */
+export const EMOTION_MUSIC = {
+  neutral: DEFAULT_EMOTION,
+  freude: {
+    chordNotes: ["D3", "A3", "F#4", "C#5"],
+    saxScale: ["D5", "E5", "F#5", "A5", "B5"],
+    tempo: 140,
+  },
+  trauer: {
+    chordNotes: ["D3", "A3", "F4", "C5"],
+    saxScale: ["D5", "F5", "G5", "A5", "Bb5"],
+    tempo: 360,
+  },
+  angst: {
+    chordNotes: ["D3", "Ab3", "A3", "Eb4"],
+    saxScale: ["D5", "Eb5", "Ab5", "A5"],
+    tempo: 220,
+  },
+  liebe: {
+    chordNotes: ["F3", "C4", "A4", "E5"],
+    saxScale: ["A4", "C5", "E5", "F5", "G5"],
+    tempo: 260,
+  },
+  zorn: {
+    chordNotes: ["C2", "Gb2", "C3", "Gb3"],
+    saxScale: ["C4", "Db4", "Gb4", "G4", "Bb4"],
+    tempo: 100,
+  },
+  ekel: {
+    chordNotes: ["C3", "Db3", "Gb3", "B3"],
+    saxScale: ["Db5", "D5", "Gb5", "Ab5"],
+    tempo: 300,
+  },
+};
+
 const VOLUME_KEY = "sentient:volume";
 const DEFAULT_VOLUME = 85;
+/** Pegel des leisen Grundrauschens nach dem Video (linear, vor dem Master). */
+const NOISE_LEVEL = 0.04;
 
 // --- Zustand -------------------------------------------------------------
 let audioBuilt = false;
@@ -18,10 +60,13 @@ let audioStarting = false;
 
 let masterVolume;
 let musicGain;
+let noiseGain;
 let reverb;
 let padPolySynth;
 let saxSynth;
 let melodyLoopTimer = null;
+/** Musik-Wunsch, falls die Emotion vor der Audio-Freigabe kommt. */
+let pendingEmotion = null;
 
 // --- Lautstärke ----------------------------------------------------------
 /**
@@ -76,6 +121,23 @@ export function setMusicMuted(muted, ramp = 0.6) {
   musicGain.gain.rampTo(muted ? 0 : 1, ramp);
 }
 
+/**
+ * Leises Grundrauschen einblenden – liegt ab dem Startscreen unter Video und
+ * Eingabe, bis es beim Absenden der Emotionsmusik weicht.
+ *
+ * @param {number} fade Einblendzeit in Sekunden
+ */
+export function startAmbientNoise(fade = 1.8) {
+  if (!noiseGain) return;
+  noiseGain.gain.rampTo(NOISE_LEVEL, fade);
+}
+
+/** Grundrauschen wieder ausblenden. */
+export function stopAmbientNoise(fade = 1.8) {
+  if (!noiseGain) return;
+  noiseGain.gain.rampTo(0, fade);
+}
+
 // --- Graph ---------------------------------------------------------------
 /**
  * Baut den Graphen bewusst schon beim Laden. Das ist erlaubt: nur die
@@ -93,6 +155,16 @@ function buildGraph() {
   // Musik-Bus: eigener Knoten vor dem Master, damit Stummschalten und
   // Lautstärke-Regler sich nicht gegenseitig überschreiben.
   musicGain = new Tone.Gain(1).connect(masterVolume);
+
+  // Leises Grundrauschen: eigener Bus am Master, damit setMusicMuted() es
+  // nicht mitzieht. Startet stumm (gain 0) und wird nach dem Video eingeblendet.
+  noiseGain = new Tone.Gain(0).connect(masterVolume);
+  const noiseFilter = new Tone.Filter({
+    type: "bandpass",
+    frequency: 1000,
+    Q: 0.5,
+  }).connect(noiseGain);
+  new Tone.Noise("pink").connect(noiseFilter).start();
 
   // Long space reverb for floaty ambience
   reverb = new Tone.Reverb({ decay: 10, wet: 0.75 }).connect(musicGain);
@@ -124,7 +196,7 @@ function buildGraph() {
   const saxFilter = new Tone.Filter({
     frequency: 1200,
     type: "lowpass",
-    Q: 1.5,
+    Q: 1.0,
   });
   const vibrato = new Tone.Vibrato({ frequency: 4.8, depth: 0.25 });
 
@@ -141,13 +213,16 @@ function buildGraph() {
     },
   }).chain(vibrato, saxFilter, delay);
 
-  saxSynth.volume.value = -10;
+  // Deutlich unter dem Pad: die Sax-Melodie begleitet, statt zu dominieren.
+  saxSynth.volume.value = -17;
 }
 
 // --- Start ---------------------------------------------------------------
 /**
- * Startet die Musik. Muss aus einem User-Gesture-Task kommen, sonst bleibt
- * Tone.start() (= AudioContext.resume()) pending. Mehrfachaufrufe sind okay.
+ * Gibt den AudioContext frei, startet aber noch keine Musik – die kommt erst
+ * mit playEmotionMusic() nach der Klassifizierung. Muss aus einem
+ * User-Gesture-Task kommen, sonst bleibt Tone.start() (= AudioContext.resume())
+ * pending. Mehrfachaufrufe sind okay.
  */
 async function startAudio() {
   buildGraph();
@@ -167,18 +242,25 @@ async function startAudio() {
     if (audioStarted) return;
     audioStarted = true;
     Tone.Transport.start();
-    triggerEmotionAudio(DEFAULT_EMOTION);
+    // Kein Default-Sound beim Freigeben: Stille bis playEmotionMusic().
+    // Nur ein Wunsch, der vor der Freigabe kam, wird nachgeholt.
+    if (pendingEmotion) triggerEmotionAudio(pendingEmotion);
   } finally {
     audioStarting = false;
   }
 }
 
-/** Graph vorbereiten und Musik beim ersten Gesture (oder per Autoplay) starten. */
+/** Graph vorbereiten und den AudioContext beim ersten Gesture freigeben. */
 export function initAudio() {
   // 1) Graph + IR sofort vorbereiten (noch kein Ton).
   buildGraph();
 
-  // 2) Der erste beliebige Gesture startet die Musik – im Activation-Task.
+  // Das leise Rauschen liegt ab dem Startscreen unter allem. Ist der
+  // AudioContext noch gesperrt, wird es mit der ersten Interaktion hörbar.
+  startAmbientNoise();
+
+  // 2) Der erste beliebige Gesture gibt den AudioContext frei – im
+  //    Activation-Task. Musik startet erst später über playEmotionMusic().
   for (const type of ["pointerdown", "keydown", "touchstart"]) {
     window.addEventListener(type, () => startAudio(), {
       once: true,
@@ -187,8 +269,9 @@ export function initAudio() {
   }
 
   // 3) Schon vorher versuchen: erlaubt der Browser Autoplay für diese Origin
-  //    (frühere Interaktion, installierte PWA, gesetztes Flag), läuft die Musik
-  //    ganz ohne Klick. Sonst bleibt dieser Aufruf pending und Schritt 2 übernimmt.
+  //    (frühere Interaktion, installierte PWA, gesetztes Flag), ist der
+  //    Context ohne Klick bereit. Sonst bleibt dieser Aufruf pending und
+  //    Schritt 2 übernimmt.
   if (navigator.getAutoplayPolicy?.("audiocontext") !== "disallowed") {
     startAudio();
   }
@@ -196,12 +279,34 @@ export function initAudio() {
 
 // --- Emotion -> Klang ----------------------------------------------------
 /**
- * Setzt den Klang auf eine Emotion. Erwartet die Form von DEFAULT_EMOTION
- * (`chordNotes`, `saxScale`, `tempo`) – der Vertrag zwischen API und Klang.
+ * Fadet die Hintergrundmusik ein und stellt sie auf eine dominante Emotion um.
+ * Unbekannte oder fehlende Emotionen laufen als "neutral".
+ *
+ * @param {string} emotion dominanter Wert aus /api/classify
+ * @param {number} fade Einblendzeit in Sekunden
+ */
+export function playEmotionMusic(emotion, fade = 1.8) {
+  const key = typeof emotion === "string" ? emotion.trim().toLowerCase() : "";
+  // Vor dem Akkordwechsel einblenden: der neue Klang schwillt aus der Stille an.
+  setMusicMuted(false, fade);
+  triggerEmotionAudio(EMOTION_MUSIC[key] ?? EMOTION_MUSIC.neutral);
+}
+
+/**
+ * Setzt den Klang auf ein Emotions-Preset. Erwartet die Form von
+ * DEFAULT_EMOTION (`chordNotes`, `saxScale`, `tempo`).
  */
 export function triggerEmotionAudio(emotion) {
-  if (!audioStarted || !emotion) return;
+  if (!emotion) return;
 
+  if (!audioStarted) {
+    // Der AudioContext ist noch gesperrt: Wunsch merken und beim Start
+    // nachholen, statt die Emotion zu verlieren.
+    pendingEmotion = emotion;
+    return;
+  }
+
+  pendingEmotion = null;
   padPolySynth.releaseAll();
   padPolySynth.triggerAttack(emotion.chordNotes);
 
@@ -217,8 +322,15 @@ function scheduleSaxMelody(emotion) {
     const randomNote = scale[Math.floor(Math.random() * scale.length)];
     const duration = Math.random() > 0.5 ? "1n" : "2n";
 
-    if (Math.random() > 0.15) {
-      saxSynth.triggerAttackRelease(randomNote, duration);
+    // Etwa jeder zweite Slot bleibt Pause – mehr Luft zwischen den Phrasen.
+    if (Math.random() < 0.5) {
+      // Sanftere Anschläge, damit die Melodie im Hintergrund bleibt.
+      saxSynth.triggerAttackRelease(
+        randomNote,
+        duration,
+        Tone.now(),
+        0.55 + Math.random() * 0.2,
+      );
     }
 
     // Der Slider existiert im Markup (noch) nicht – nicht daran sterben.

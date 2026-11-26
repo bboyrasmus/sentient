@@ -2,8 +2,11 @@ import { createVHS, supportsHtmlInCanvas } from "./vhs.ts";
 import {
   getStoredVolume,
   initAudio,
+  playEmotionMusic,
   setMusicMuted,
   setVolume,
+  startAmbientNoise,
+  stopAmbientNoise,
   volumeToGain,
 } from "./audio.js";
 import { createShader } from "./shader.js";
@@ -20,6 +23,7 @@ const volumeValue = document.querySelector("#volume-value");
 const shaderLayer = document.querySelector("#c");
 const resultReadout = document.querySelector("#result");
 const video = document.querySelector(".video");
+const logo = document.querySelector(".logo");
 
 // Debug-Modus: `?debug` bzw. `?debug=zorn` (siehe unten). Wird schon hier
 // gebraucht, damit im Debug keine Ambient-Musik anläuft.
@@ -42,14 +46,14 @@ function createAppearTimeline({ withShader }) {
 
   const timeline = gsap.timeline({ defaults: { ease: EASE } });
 
-  // 1. Eingabefeld zoomt raus – die Ambient-Musik geht mit ihm.
+  // 1. Eingabefeld zoomt raus. Die Musik bleibt hörbar: Beim Absenden wird
+  //    sie auf das Preset der dominanten Emotion umgestellt (playEmotionMusic).
   timeline
     .to(form, {
       opacity: 0,
       scale: 2,
       pointerEvents: "none", // während des Fades nicht mehr klickbar
       duration: FADE,
-      onStart: () => setMusicMuted(true, FADE),
     })
     .set(form, { display: "none" });
 
@@ -164,8 +168,13 @@ function playVideoToEnd() {
 async function revealForm() {
   if (!warning || !form) return;
 
-  // Die Ambient-Musik weicht dem Video und kommt mit der Eingabe zurück.
+  // Musik bleibt bis zum Absenden stumm; das Rauschen weicht dem Video und
+  // kommt danach zurück. Der Stopp-Fade ist kürzer als der Warnungs-Fade,
+  // damit beim ersten Videobild schon Stille herrscht. Das Logo verschwindet
+  // ebenfalls vor dem ersten Videobild.
   setMusicMuted(true, 0.6);
+  stopAmbientNoise(0.4);
+  if (logo) gsap.to(logo, { opacity: 0, duration: 0.4 });
 
   // 1. Hinweis rauszoomen – wie das Formular beim Abschicken.
   await gsap.to(warning, {
@@ -182,18 +191,20 @@ async function revealForm() {
     video.style.display = "block";
     const playback = playVideoToEnd();
     await gsap.to(video, { opacity: 1, duration: VIDEO_FADE });
+    // `playVideoToEnd` löst am `ended`-Event auf – unabhängig davon, wie lang
+    // das ausgetauschte Video ist. Erst danach kommt das Rauschen zurück.
     await playback;
+    startAmbientNoise(FADE);
     await gsap.to(video, { opacity: 0, duration: VIDEO_FADE });
     video.style.display = "none";
   }
 
-  // 3. Eingabe einblenden.
+  // 3. Eingabe einblenden (weiterhin ohne Musik). Das Logo kommt mit ihr
+  //    zurück, nachdem das Video vorbei ist.
+  if (logo) gsap.to(logo, { opacity: 1, duration: 0.6 });
   form.style.display = "flex";
   await gsap.fromTo(form, { opacity: 0 }, { opacity: 1, duration: 0.6 });
   input?.focus();
-
-  // 4. Musik wieder hörbar, während auf die Eingabe gewartet wird.
-  setMusicMuted(false, FADE);
 }
 
 warningButton?.addEventListener("click", revealForm, { once: true });
@@ -438,11 +449,13 @@ form.addEventListener("submit", async (e) => {
 
   const result = await getClassification(message);
 
-  // Shader zuerst erzeugen/starten, dann das Erscheinen animieren. Läuft der
-  // Shader nicht, bleibt der Hintergrund stehen – Formular und Ergebnis
-  // bekommen trotzdem ihre Animation.
+  // Shader und Musik auf die klassifizierte Emotion einstellen, dann das
+  // Erscheinen animieren. Läuft der Shader nicht, bleibt der Hintergrund
+  // stehen – Formular und Ergebnis bekommen trotzdem ihre Animation.
   const shaderReady = showShader(result);
   showResult(result);
+  playEmotionMusic(result?.dominant);
+  stopAmbientNoise(FADE);
   createAppearTimeline({ withShader: shaderReady }).play();
 });
 
