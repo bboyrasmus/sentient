@@ -32,12 +32,6 @@ const FADE = 1.8;
 const EASE = "power2.inOut";
 
 const VIDEO_FADE = 0.8;
-const VIDEO_HOLD = 4;
-
-function videoLength() {
-  const d = video.duration;
-  return Number.isFinite(d) && d > 0 ? d : VIDEO_HOLD;
-}
 
 function createAppearTimeline({ withShader }) {
   // Der VHS-Backdrop-Mix ist eine Zahl in einem Options-Objekt und kein
@@ -59,24 +53,11 @@ function createAppearTimeline({ withShader }) {
     })
     .set(form, { display: "none" });
 
-  // 2. Video blendet ein. Erst hier wird es gestartet: sichtbar UND hörbar.
-  // timeline
-  //   .set(video, { display: "block" }, 0)
-  //   .to(video, { opacity: 1, duration: VIDEO_FADE, onStart: startVideo }, 0);
-
-  // Der Shader übernimmt exakt am Ende des Videos. Die Wiedergabe startet mit
-  // dem Start der Timeline (startVideo hängt an Position 0), also endet das
-  // Video bei videoLength(). Bewusst ohne Warte-Tween: ein positionslos
-  // angehängter Tween startet erst nach dem *längsten* Kind – dem Formular-Fade –
-  // und erzeugt damit genau diese Lücke.
-  timeline.addLabel("shader", 0);
-
-  // 3. Shader wird angezeigt
+  // 2. Shader wird angezeigt: formularseitig beginnt er, sobald die Timeline
+  //    läuft, also während das Eingabefeld auszoomt.
   if (withShader) {
     timeline
-      .to(video, { opacity: 0, duration: FADE }, "shader")
-      .set(video, { display: "none" })
-      .to(page, { "--page-bg-opacity": 0, duration: FADE }, "shader")
+      .to(page, { "--page-bg-opacity": 0, duration: FADE }, 0)
       .to(
         backdrop,
         {
@@ -84,7 +65,7 @@ function createAppearTimeline({ withShader }) {
           duration: FADE,
           onUpdate: () => vhs?.setOptions({ backdrop: backdrop.mix }),
         },
-        "shader",
+        0,
       )
       // Die Maske zieht von 0 auf 200 auf (200 = Länge der kurzen Bildkante):
       // der Shader wächst aus der Bildmitte heraus, statt hart umzuschalten.
@@ -100,17 +81,13 @@ function createAppearTimeline({ withShader }) {
               "masks.0.height": mask.height,
             }),
         },
-        "shader",
+        0,
       );
   }
 
-  // 4. Klassifikationsergebnis wird angezeigt: erst wenn der Shader voll da ist
-  //    (bzw. wenn kein Shader läuft: nach dem Video).
-  timeline.to(
-    resultReadout,
-    { opacity: 0.85, duration: FADE },
-    `shader+=${FADE}`,
-  );
+  // 3. Klassifikationsergebnis wird angezeigt: erst wenn der Shader voll da ist
+  //    (bzw. wenn kein Shader läuft: nach dem Formular-Fade).
+  timeline.to(resultReadout, { opacity: 0.85, duration: FADE }, FADE);
 
   return timeline;
 }
@@ -129,23 +106,6 @@ function applyVolume(value) {
   if (video) video.volume = volumeToGain(value);
 }
 
-/**
- * Video von vorne und mit Ton starten. Aus einer User-Interaktion heraus
- * aufrufen (Submit) – ein Video, das hörbar wird, pausiert Chrome sonst.
- * Wichtig: `muted = false` allein startet keine Wiedergabe, dazu braucht es
- * `play()`. Wird die hörbare Wiedergabe abgelehnt, läuft das Video stumm
- * weiter statt gar nicht.
- */
-function startVideo() {
-  if (!video) return;
-  if (video.readyState >= 1) video.currentTime = 0; // sonst irgendwo in der Schleife
-  video.muted = false;
-  video.play().catch(() => {
-    video.muted = true;
-    video.play().catch(() => {});
-  });
-}
-
 if (volumeSlider) {
   const initial = getStoredVolume();
   volumeSlider.value = String(initial);
@@ -161,37 +121,82 @@ if (volumeSlider) {
   );
 }
 
-// --- Einstieg: Warnung -> Formular ---------------------------------------
+// --- Einstieg: Hinweis -> Video -> Formular ------------------------------
 // Beim Besuch der Seite ist nur die Warnung zu sehen (CSS: .main ist
-// display: none). Erst der Klick auf "Los gehts!" blendet sie aus und das
-// Eingabefeld ein. Beide Elemente liegen in #page und laufen damit durch den
-// VHS-Capture wie der Rest der UI.
+// display: none). Der Klick auf "Los gehts!" startet die Reihenfolge:
+// Warnung raus, Video abspielen, danach das Eingabefeld einblenden. Alle
+// Elemente liegen in #page und laufen damit durch den VHS-Capture.
 const warning = document.querySelector("#warning");
 const warningButton = warning?.querySelector("button");
 
-function revealForm() {
-  if (!warning || !form) return;
+/**
+ * Spielt das Video von vorne ab und löst sich auf, wenn es zu Ende ist.
+ * Der Aufruf kommt aus dem Klick auf "Los gehts!" – nur so darf das Video
+ * hörbar starten. Wird die Wiedergabe mit Ton abgelehnt, läuft es stumm
+ * weiter; scheitert auch das, geht der Einstieg ohne Video weiter.
+ */
+function playVideoToEnd() {
+  if (!video) return Promise.resolve();
 
-  gsap
-    .timeline({ defaults: { ease: EASE } })
-    // Rauszoomen wie das Formular beim Abschicken (createAppearTimeline):
-    // scale 2 schiebt die Warnung am Betrachter vorbei, dazu faded sie aus.
-    .to(warning, {
-      opacity: 0,
-      scale: 1.5,
-      duration: 0.5,
-      pointerEvents: "none", // während des Fades nicht mehr klickbar
-    })
-    .set(warning, { display: "none" })
-    .set(form, { display: "flex" })
-    .fromTo(
-      form,
-      { opacity: 0 },
-      { opacity: 1, duration: 0.6, onComplete: () => input?.focus() },
-    );
+  return new Promise((resolve) => {
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      video.removeEventListener("ended", finish);
+      video.removeEventListener("error", finish);
+      resolve();
+    };
+
+    if (video.readyState >= 1) video.currentTime = 0; // sonst irgendwo in der Schleife
+
+    video.addEventListener("ended", finish);
+    video.addEventListener("error", finish);
+
+    video.muted = false;
+    video.play().catch(() => {
+      video.muted = true;
+      video.play().catch(finish);
+    });
+  });
 }
 
-warningButton?.addEventListener("click", revealForm);
+async function revealForm() {
+  if (!warning || !form) return;
+
+  // Die Ambient-Musik weicht dem Video und kommt mit der Eingabe zurück.
+  setMusicMuted(true, 0.6);
+
+  // 1. Hinweis rauszoomen – wie das Formular beim Abschicken.
+  await gsap.to(warning, {
+    opacity: 0,
+    scale: 1.5,
+    duration: 0.5,
+    pointerEvents: "none", // während des Fades nicht mehr klickbar
+  });
+  warning.style.display = "none";
+
+  // 2. Video abspielen. Wiedergabe und Einblenden laufen gleichzeitig,
+  //    damit nicht 0.8 s lang ein Standbild zu sehen ist.
+  if (video) {
+    video.style.display = "block";
+    const playback = playVideoToEnd();
+    await gsap.to(video, { opacity: 1, duration: VIDEO_FADE });
+    await playback;
+    await gsap.to(video, { opacity: 0, duration: VIDEO_FADE });
+    video.style.display = "none";
+  }
+
+  // 3. Eingabe einblenden.
+  form.style.display = "flex";
+  await gsap.fromTo(form, { opacity: 0 }, { opacity: 1, duration: 0.6 });
+  input?.focus();
+
+  // 4. Musik wieder hörbar, während auf die Eingabe gewartet wird.
+  setMusicMuted(false, FADE);
+}
+
+warningButton?.addEventListener("click", revealForm, { once: true });
 
 // --- API -----------------------------------------------------------------
 async function getClassification(message) {
