@@ -88,7 +88,7 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: small;
+  font-size: large;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--white);
@@ -194,7 +194,7 @@ body {
   margin: auto;
   z-index: 2;
   font-family: "Jetbrains Mono", monospace;
-  font-size: larger;
+  font-size: x-large;
   width: 30vw;
   max-width: 90vw;
   max-height: 90vh;
@@ -224,7 +224,7 @@ body {
   color: var(--black);
   background-color: var(--white);
   font-family: "Jetbrains Mono", monospace;
-  font-size: large;
+  font-size: x-large;
   box-shadow: none;
   border-radius: 3px;
   border-style: solid;
@@ -252,7 +252,7 @@ body {
 
 #input {
   font-family: "Jetbrains Mono", monospace;
-  font-size: large;
+  font-size: x-large;
   width: 40%;
   height: 60px;
   background-color: transparent;
@@ -272,7 +272,7 @@ body {
   width: 30%;
   color: var(--black);
   background-color: var(--white);
-  font-size: large;
+  font-size: x-large;
   box-shadow: none;
   border-radius: 3px;
   border-style: solid;

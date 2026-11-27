@@ -149,6 +149,15 @@ export interface VHSOptions {
    * treatment as the UI without being part of the captured content.
    */
   backdrop?: number;
+  /**
+   * Maximum length of the shorter edge of the captured page texture, in
+   * canvas pixels. The page is rasterized at this lower resolution and then
+   * upscaled by the effect, so the UI gets the soft look of low-res source
+   * footage while grain and scanlines stay at output resolution.
+   *
+   * 0 disables the cap.
+   */
+  maxCaptureShortEdge?: number;
 }
 
 export interface VHSElements {
@@ -209,6 +218,7 @@ const DEFAULTS: Required<VHSOptions> = {
   saturation: 1,
   exposure: 1,
   backdrop: 0,
+  maxCaptureShortEdge: 0,
 };
 
 type PaintableCanvas = HTMLCanvasElement & {
@@ -572,8 +582,26 @@ export function createVHS(
       Math.max(0.05, content.clientWidth / Math.max(output.clientWidth, 1)),
     );
     if (htmlInCanvas) {
-      const sourceWidth = Math.max(1, Math.round(source.clientWidth * dpr));
-      const sourceHeight = Math.max(1, Math.round(source.clientHeight * dpr));
+      // Die Seitenaufnahme bewusst kleiner rendern als die Ausgabe: Der
+      // Shader skaliert sie anschließend hoch. Dadurch bekommt die UI den
+      // weichen Low-Fi-Look des 960×540-Intros, während Korn und Scanlines
+      // in voller Ausgabauflösung bleiben.
+      const sourceDpr = getCanvasPixelRatio(source);
+      const sourceCssWidth = Math.max(1, source.clientWidth);
+      const sourceCssHeight = Math.max(1, source.clientHeight);
+      const shortEdge = Math.min(sourceCssWidth, sourceCssHeight);
+      const captureScale =
+        config.maxCaptureShortEdge > 0
+          ? Math.min(sourceDpr, 1, config.maxCaptureShortEdge / shortEdge)
+          : sourceDpr;
+      const sourceWidth = Math.max(
+        1,
+        Math.round(sourceCssWidth * captureScale),
+      );
+      const sourceHeight = Math.max(
+        1,
+        Math.round(sourceCssHeight * captureScale),
+      );
       if (source.width !== sourceWidth || source.height !== sourceHeight) {
         source.width = sourceWidth;
         source.height = sourceHeight;

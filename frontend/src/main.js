@@ -415,8 +415,9 @@ function showShader(classification) {
       shader = createShader(shaderLayer, {
         // Der Shader deckt den ganzen Screen ab und wird vom VHS ohnehin
         // hochskaliert und von Grain/Scanlines überlagert – hohe Auflösung
-        // kostet also nur. Diese Werte sind der Hebel, wenn es irgendwo ruckelt.
-        maxPixelRatio: 1,
+        // kostet also nur. 0.5 hält ihn auf demselben Low-Fi-Niveau wie die
+        // Capture-Auflösung der Seite.
+        maxPixelRatio: 0.5,
       });
     } catch (error) {
       console.error("Shader konnte nicht gestartet werden:", error);
@@ -462,8 +463,15 @@ form.addEventListener("submit", async (e) => {
 });
 
 // --- VHS effect -------------------------------------
+// Die Seite wird als niedrig aufgelöste Textur aufgenommen und vom VHS-Shader
+// auf die Bildschirmauflösung hochskaliert. So bekommt die UI denselben weichen
+// Low-Fi-Look wie das 960×540-Intro; Korn und Scanlines bleiben scharf.
+// CAPTURE_SHORT_EDGE begrenzt die kürzere Bildschirmkante; 0 = volle Auflösung.
+const CAPTURE_SHORT_EDGE = 560;
+
 // Ruhezustand
 const VHS_BASE = {
+  maxCaptureShortEdge: CAPTURE_SHORT_EDGE, // 0 = volle Auflösung
   speed: 0.05,
   wave: 1,
   jitter: 0.15,
