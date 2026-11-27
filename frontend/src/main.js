@@ -26,7 +26,7 @@ const video = document.querySelector(".video");
 const logo = document.querySelector(".logo");
 
 // Debug-Modus: `?debug` bzw. `?debug=zorn` (siehe unten). Wird schon hier
-// gebraucht, damit im Debug keine Ambient-Musik anläuft.
+// gebraucht, damit im Debug nur die Emotionsmusik statt des Grundrauschens läuft.
 const query = new URLSearchParams(location.search);
 const DEBUG = query.has("debug");
 const DEBUG_EMOTION = query.get("debug") || null;
@@ -97,7 +97,9 @@ function createAppearTimeline({ withShader }) {
 }
 
 // --- Audio starten -------------------------------------------------------
-if (!DEBUG) initAudio();
+// Auch im Debug-Modus, damit die Musik zur gewählten Emotion hörbar wird.
+// Dort ohne Grundrauschen: es soll nur das Emotions-Preset laufen.
+initAudio({ ambientNoise: !DEBUG });
 
 // --- Lautstärke-Regler ---------------------------------------------------
 // Der Regler ist der Master für alles Hörbare: Musik (Tone-Bus in audio.js)
@@ -530,8 +532,9 @@ if (supportsHtmlInCanvas()) {
 // --- Debug-Modus ---------------------------------------------------------
 // `?debug` zeigt den Shader sofort – ohne Warnung, Video und Formular – und
 // blendet eine Leiste mit den Emotions-Presets ein; `?debug=zorn` startet
-// direkt damit. Gedacht zum Durchprobieren: Preset in PRESETS ändern, neu
-// laden, Emotion anklicken.
+// direkt damit. Der Klick auf eine Emotion stellt Shader und Musik um.
+// Gedacht zum Durchprobieren: Preset in PRESETS ändern, neu laden, Emotion
+// anklicken.
 
 /**
  * Preset anwenden und dabei überspringen, was sonst die Timeline macht
@@ -563,6 +566,7 @@ function createEmotionPicker(active) {
     button.setAttribute("aria-pressed", String(emotion === active));
     button.addEventListener("click", () => {
       debugShowShader(emotion);
+      playEmotionMusic(emotion);
       for (const other of buttons) {
         other.setAttribute("aria-pressed", String(other === button));
       }
@@ -580,6 +584,10 @@ if (DEBUG) {
   page.style.opacity = "0";
 
   const emotion = DEBUG_EMOTION ?? FALLBACK_EMOTION;
+  // Musik passend zur Start-Emotion vormerken; der erste Klick auf die Seite
+  // gibt den AudioContext frei und startet sie.
+  playEmotionMusic(emotion);
+
   if (debugShowShader(emotion)) {
     // Zum Ausprobieren in der Konsole: shader.setParams({ glow: 70 })
     window.shader = shader;

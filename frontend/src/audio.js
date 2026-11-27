@@ -4,47 +4,32 @@ import * as Tone from "tone";
 // Neutrales Basis-Preset; gilt auch für unbekannte Emotionen.
 export const DEFAULT_EMOTION = {
   chordNotes: ["C3", "G3", "E4", "B4"],
-  saxScale: ["A4", "C5", "D5", "E5", "G5"],
-  tempo: 200,
 };
 
 /**
  * Hintergrundmusik je dominanter Emotion. Gleiche Form wie DEFAULT_EMOTION:
- * `chordNotes` für das Pad, `saxScale` für die Melodie und `tempo` für den
- * Abstand der Töne (größer = ruhiger). Neue Emotionen einfach hier ergänzen –
+ * `chordNotes` für das Ambient-Pad. Neue Emotionen einfach hier ergänzen –
  * der Rest des Audio-Graphen bleibt unverändert.
  */
 export const EMOTION_MUSIC = {
   neutral: DEFAULT_EMOTION,
   freude: {
     chordNotes: ["D3", "A3", "F#4", "C#5"],
-    saxScale: ["D5", "E5", "F#5", "A5", "B5"],
-    tempo: 140,
   },
   trauer: {
     chordNotes: ["D3", "A3", "F4", "C5"],
-    saxScale: ["D5", "F5", "G5", "A5", "Bb5"],
-    tempo: 360,
   },
   angst: {
     chordNotes: ["D3", "Ab3", "A3", "Eb4"],
-    saxScale: ["D5", "Eb5", "Ab5", "A5"],
-    tempo: 220,
   },
   liebe: {
     chordNotes: ["F3", "C4", "A4", "E5"],
-    saxScale: ["A4", "C5", "E5", "F5", "G5"],
-    tempo: 260,
   },
   zorn: {
     chordNotes: ["C2", "Gb2", "C3", "Gb3"],
-    saxScale: ["C4", "Db4", "Gb4", "G4", "Bb4"],
-    tempo: 100,
   },
   ekel: {
     chordNotes: ["C3", "Db3", "Gb3", "B3"],
-    saxScale: ["Db5", "D5", "Gb5", "Ab5"],
-    tempo: 300,
   },
 };
 
@@ -63,8 +48,6 @@ let musicGain;
 let noiseGain;
 let reverb;
 let padPolySynth;
-let saxSynth;
-let melodyLoopTimer = null;
 /** Musik-Wunsch, falls die Emotion vor der Audio-Freigabe kommt. */
 let pendingEmotion = null;
 
@@ -178,7 +161,7 @@ function buildGraph() {
 
   // Wide chorus
   const chorus = new Tone.Chorus({
-    frequency: 1.5,
+    frequency: 2.5,
     delayTime: 3.5,
     depth: 0.7,
     wet: 0.5,
@@ -191,30 +174,6 @@ function buildGraph() {
     envelope: { attack: 4, decay: 5, sustain: 0.85, release: 6 },
   }).connect(chorus);
   padPolySynth.volume.value = -16;
-
-  // Expressive Saxophone Lead Synth
-  const saxFilter = new Tone.Filter({
-    frequency: 1200,
-    type: "lowpass",
-    Q: 1.0,
-  });
-  const vibrato = new Tone.Vibrato({ frequency: 4.8, depth: 0.25 });
-
-  saxSynth = new Tone.MonoSynth({
-    oscillator: { type: "sawtooth" },
-    envelope: { attack: 0.3, decay: 1.2, sustain: 0.7, release: 2.2 },
-    filterEnvelope: {
-      attack: 0.35,
-      decay: 1.0,
-      sustain: 0.6,
-      release: 2.0,
-      baseFrequency: 220,
-      octaves: 3.5,
-    },
-  }).chain(vibrato, saxFilter, delay);
-
-  // Deutlich unter dem Pad: die Sax-Melodie begleitet, statt zu dominieren.
-  saxSynth.volume.value = -17;
 }
 
 // --- Start ---------------------------------------------------------------
@@ -251,13 +210,13 @@ async function startAudio() {
 }
 
 /** Graph vorbereiten und den AudioContext beim ersten Gesture freigeben. */
-export function initAudio() {
+export function initAudio({ ambientNoise = true } = {}) {
   // 1) Graph + IR sofort vorbereiten (noch kein Ton).
   buildGraph();
 
   // Das leise Rauschen liegt ab dem Startscreen unter allem. Ist der
   // AudioContext noch gesperrt, wird es mit der ersten Interaktion hörbar.
-  startAmbientNoise();
+  if (ambientNoise) startAmbientNoise();
 
   // 2) Der erste beliebige Gesture gibt den AudioContext frei – im
   //    Activation-Task. Musik startet erst später über playEmotionMusic().
@@ -294,7 +253,7 @@ export function playEmotionMusic(emotion, fade = 1.8) {
 
 /**
  * Setzt den Klang auf ein Emotions-Preset. Erwartet die Form von
- * DEFAULT_EMOTION (`chordNotes`, `saxScale`, `tempo`).
+ * DEFAULT_EMOTION (`chordNotes`).
  */
 export function triggerEmotionAudio(emotion) {
   if (!emotion) return;
@@ -309,39 +268,4 @@ export function triggerEmotionAudio(emotion) {
   pendingEmotion = null;
   padPolySynth.releaseAll();
   padPolySynth.triggerAttack(emotion.chordNotes);
-
-  if (melodyLoopTimer) clearTimeout(melodyLoopTimer);
-  scheduleSaxMelody(emotion);
-}
-
-function scheduleSaxMelody(emotion) {
-  const playNextNote = () => {
-    if (!audioStarted) return;
-
-    const scale = emotion.saxScale ?? DEFAULT_EMOTION.saxScale;
-    const randomNote = scale[Math.floor(Math.random() * scale.length)];
-    const duration = Math.random() > 0.5 ? "1n" : "2n";
-
-    // Etwa jeder zweite Slot bleibt Pause – mehr Luft zwischen den Phrasen.
-    if (Math.random() < 0.5) {
-      // Sanftere Anschläge, damit die Melodie im Hintergrund bleibt.
-      saxSynth.triggerAttackRelease(
-        randomNote,
-        duration,
-        Tone.now(),
-        0.55 + Math.random() * 0.2,
-      );
-    }
-
-    // Der Slider existiert im Markup (noch) nicht – nicht daran sterben.
-    const slider = document.getElementById("melodySpeedSlider");
-    const speedFactor = parseFloat(slider?.value) || 1;
-    const nextInterval =
-      (emotion.tempo ?? DEFAULT_EMOTION.tempo) / (speedFactor * 0.45) +
-      (Math.random() * 1200 - 600);
-
-    melodyLoopTimer = setTimeout(playNextNote, Math.max(800, nextInterval));
-  };
-
-  playNextNote();
 }
