@@ -1,35 +1,67 @@
 import * as Tone from "tone";
 
 // --- Konstanten ----------------------------------------------------------
+/** Haltedauer eines Pad-Akkords in Sekunden, bevor der nächste beginnt. */
+const CHORD_DURATION = 12;
+
 // Neutrales Basis-Preset; gilt auch für unbekannte Emotionen.
 export const DEFAULT_EMOTION = {
-  chordNotes: ["C3", "G3", "E4", "B4"],
+  chords: [
+    ["C3", "G3", "E4", "B4"], // Cmaj7
+    ["A3", "E4", "G4", "C5"], // Am7
+    ["F3", "C4", "A4", "E5"], // Fmaj7
+  ],
 };
 
 /**
  * Hintergrundmusik je dominanter Emotion. Gleiche Form wie DEFAULT_EMOTION:
- * `chordNotes` für das Ambient-Pad. Neue Emotionen einfach hier ergänzen –
- * der Rest des Audio-Graphen bleibt unverändert.
+ * `chords` enthält drei Pad-Akkorde, die nacheinander im Loop laufen.
+ * Neue Emotionen einfach hier ergänzen – der Rest des Audio-Graphen bleibt
+ * unverändert.
  */
 export const EMOTION_MUSIC = {
   neutral: DEFAULT_EMOTION,
   freude: {
-    chordNotes: ["D3", "A3", "F#4", "C#5"],
+    chords: [
+      ["D3", "A3", "F#4", "C#5"], // Dmaj7
+      ["G3", "D4", "B4", "F#5"], // Gmaj7
+      ["A3", "E4", "G4", "C#5"], // A7
+    ],
   },
   trauer: {
-    chordNotes: ["D3", "A3", "F4", "C5"],
+    chords: [
+      ["D3", "A3", "F4", "C5"], // Dm7
+      ["Bb2", "F3", "D4", "A4"], // Bbmaj7
+      ["G2", "D3", "F3", "Bb3"], // Gm7
+    ],
   },
   angst: {
-    chordNotes: ["D3", "Ab3", "A3", "Eb4"],
+    chords: [
+      ["D3", "Ab3", "A3", "Eb4"], // Dissonanter Cluster
+      ["Eb3", "A3", "Bb3", "E4"], // Cluster, einen Halbton höher
+      ["C#3", "G3", "Ab3", "D4"], // Cluster, einen Halbton tiefer
+    ],
   },
   liebe: {
-    chordNotes: ["F3", "C4", "A4", "E5"],
+    chords: [
+      ["F3", "C4", "A4", "E5"], // Fmaj7
+      ["D3", "A3", "F4", "C5"], // Dm7
+      ["Bb2", "F3", "D4", "A4"], // Bbmaj7
+    ],
   },
   zorn: {
-    chordNotes: ["C2", "Gb2", "C3", "Gb3"],
+    chords: [
+      ["C2", "Gb2", "C3", "Gb3"], // Tritonus-Schichtung
+      ["Db2", "G2", "Db3", "G3"], // Tritonus, einen Halbton höher
+      ["C2", "Gb2", "B2", "F3"], // Tritonus-Variante
+    ],
   },
   ekel: {
-    chordNotes: ["C3", "Db3", "Gb3", "B3"],
+    chords: [
+      ["C3", "Db3", "Gb3", "B3"], // Cluster
+      ["C#3", "D3", "G3", "C4"], // Cluster, einen Halbton höher
+      ["C3", "Db3", "F3", "Bb3"], // Cluster-Variante
+    ],
   },
 };
 
@@ -48,6 +80,8 @@ let musicGain;
 let noiseGain;
 let reverb;
 let padPolySynth;
+/** Timer für den Akkordwechsel innerhalb einer Emotion. */
+let chordTimer = null;
 /** Musik-Wunsch, falls die Emotion vor der Audio-Freigabe kommt. */
 let pendingEmotion = null;
 
@@ -139,9 +173,10 @@ function buildGraph() {
   // Lautstärke-Regler sich nicht gegenseitig überschreiben.
   musicGain = new Tone.Gain(1).connect(masterVolume);
 
-  // Leises Grundrauschen: eigener Bus am Master, damit setMusicMuted() es
-  // nicht mitzieht. Startet stumm (gain 0) und wird nach dem Video eingeblendet.
-  noiseGain = new Tone.Gain(0).connect(masterVolume);
+  // Leises Grundrauschen: startet stumm (gain 0) und wird nach dem Video
+  // eingeblendet. Es läuft nur durch den Reverb in den Musik-Bus und wird
+  // dadurch zusammen mit der Musik stummgeschaltet.
+  noiseGain = new Tone.Gain(0);
   const noiseFilter = new Tone.Filter({
     type: "bandpass",
     frequency: 1000,
@@ -151,6 +186,9 @@ function buildGraph() {
 
   // Long space reverb for floaty ambience
   reverb = new Tone.Reverb({ decay: 10, wet: 0.75 }).connect(musicGain);
+
+  // Das Rauschen bekommt nur den Raum, nicht Chorus und Delay.
+  noiseGain.connect(reverb);
 
   // Space echo
   const delay = new Tone.PingPongDelay({
@@ -251,9 +289,41 @@ export function playEmotionMusic(emotion, fade = 1.8) {
   triggerEmotionAudio(EMOTION_MUSIC[key] ?? EMOTION_MUSIC.neutral);
 }
 
+/** Laufenden Akkordwechsel stoppen und den aktuellen Akkord ausklingen lassen. */
+function stopChordProgression() {
+  if (chordTimer) {
+    clearTimeout(chordTimer);
+    chordTimer = null;
+  }
+  if (padPolySynth) padPolySynth.releaseAll();
+}
+
+/**
+ * Spielt die drei Akkorde eines Presets nacheinander und beginnt danach wieder
+ * beim ersten. Jeder Akkord wird nach CHORD_DURATION freigegeben; das lange
+ * Release des Pads lässt die Akkorde ineinander übergehen.
+ */
+function startChordProgression(chords) {
+  stopChordProgression();
+  if (!audioStarted || !chords?.length) return;
+
+  let index = 0;
+  const playNextChord = () => {
+    if (!audioStarted) return;
+
+    const chord = chords[index % chords.length];
+    index += 1;
+    padPolySynth.triggerAttackRelease(chord, CHORD_DURATION);
+
+    chordTimer = setTimeout(playNextChord, CHORD_DURATION * 1000);
+  };
+
+  playNextChord();
+}
+
 /**
  * Setzt den Klang auf ein Emotions-Preset. Erwartet die Form von
- * DEFAULT_EMOTION (`chordNotes`).
+ * DEFAULT_EMOTION (`chords` mit drei Akkorden).
  */
 export function triggerEmotionAudio(emotion) {
   if (!emotion) return;
@@ -266,6 +336,5 @@ export function triggerEmotionAudio(emotion) {
   }
 
   pendingEmotion = null;
-  padPolySynth.releaseAll();
-  padPolySynth.triggerAttack(emotion.chordNotes);
+  startChordProgression(emotion.chords ?? DEFAULT_EMOTION.chords);
 }
