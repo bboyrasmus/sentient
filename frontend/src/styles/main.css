@@ -79,6 +79,26 @@ body {
   pointer-events: none;
 }
 
+/* Video überspringen. Liegt in #page und wird deshalb wie das Video durch
+   den VHS-Effekt (samt niedrigerer Capture-Auflösung) verarbeitet. */
+#skip {
+  display: none;
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  z-index: 2;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--white);
+  background: rgb(0 0 0 / 55%);
+  border: 1px solid var(--white);
+  border-radius: 3px;
+  padding: 8px 16px;
+  cursor: cell;
+}
+
 /* Lautstärke oben rechts */
 #volume {
   position: absolute;

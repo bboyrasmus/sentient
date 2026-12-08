@@ -23,6 +23,7 @@ const volumeValue = document.querySelector("#volume-value");
 const shaderLayer = document.querySelector("#c");
 const resultReadout = document.querySelector("#result");
 const video = document.querySelector(".video");
+const skipButton = document.querySelector("#skip");
 const logo = document.querySelector(".logo");
 
 // Debug-Modus: `?debug` bzw. `?debug=zorn` (siehe unten). Wird schon hier
@@ -151,13 +152,27 @@ function playVideoToEnd() {
       finished = true;
       video.removeEventListener("ended", finish);
       video.removeEventListener("error", finish);
+      skipButton?.removeEventListener("click", skip);
+      if (skipButton) skipButton.style.display = "none";
       resolve();
+    };
+
+    const skip = () => {
+      video.pause();
+      finish();
     };
 
     if (video.readyState >= 1) video.currentTime = 0; // sonst irgendwo in der Schleife
 
     video.addEventListener("ended", finish);
     video.addEventListener("error", finish);
+
+    // Der Skip-Knopf liegt in #page und läuft damit durch denselben
+    // VHS-Abgriff (inklusive niedrigerer Capture-Auflösung) wie das Video.
+    if (skipButton) {
+      skipButton.style.display = "block";
+      skipButton.addEventListener("click", skip);
+    }
 
     video.muted = false;
     video.play().catch(() => {
