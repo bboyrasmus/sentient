@@ -212,6 +212,27 @@ async function revealForm() {
 warningButton?.addEventListener("click", revealForm, { once: true });
 
 // --- API -----------------------------------------------------------------
+/**
+ * Vollständige Antwort von /api/classify. Sie wird komplett empfangen und
+ * zurückgegeben – inklusive "antwort". Nur die Anzeige (showResult) lässt
+ * das Antwortfeld bewusst aus.
+ *
+ * @typedef {Object} Classification
+ * @property {number} ekel
+ * @property {number} freude
+ * @property {number} angst
+ * @property {number} liebe
+ * @property {number} trauer
+ * @property {number} zorn
+ * @property {number} arousal
+ * @property {string} antwort
+ * @property {string} dominant
+ */
+
+/**
+ * @param {string} message
+ * @returns {Promise<Classification|null>}
+ */
 async function getClassification(message) {
   try {
     const response = await fetch("/api/classify", {
@@ -221,9 +242,12 @@ async function getClassification(message) {
     });
 
     if (!response.ok) {
-      throw new Error(`Response status: ${response.status}`);
+      const error = await response.json();
+      throw new Error(error.detail);
     }
 
+    // Unverändert zurückgeben, damit "antwort" im Frontend ankommt und dort
+    // bei Bedarf genutzt werden kann. Angezeigt wird es nicht.
     return await response.json();
   } catch (error) {
     console.error(error);
@@ -232,9 +256,12 @@ async function getClassification(message) {
 }
 
 // --- Anzeige der Klassifikation ------------------------------------------
-// Antwort von /api/classify:
+// Empfangen wird die komplette Response (siehe Classification), angezeigt
+// werden hier aber nur:
 // - 7 Scores von 0 bis 1,
-// - dominante Emotion als String
+// - die dominante Emotion als String.
+// "antwort" bleibt bewusst außen vor: showResult() greift nur auf die
+// Schlüssel unten und "dominant" zu.
 const RESULT_KEYS = [
   "ekel",
   "freude",
@@ -245,6 +272,9 @@ const RESULT_KEYS = [
   "arousal",
 ];
 
+/**
+ * @param {Classification|null} result
+ */
 function showResult(result) {
   if (!result) return;
 
@@ -391,7 +421,10 @@ function flattenParams(source, prefix = "", out = {}) {
  * beim nächsten Abschicken mit "liebe" weiterlaufen).
  */
 function presetParams(emotion) {
-  const preset = PRESETS[emotion] ?? PRESETS[FALLBACK_EMOTION];
+  // Das Backend liefert die dominante Emotion großgeschrieben ("Freude");
+  // die Preset-Schlüssel sind lowercase.
+  const key = typeof emotion === "string" ? emotion.trim().toLowerCase() : "";
+  const preset = PRESETS[key] ?? PRESETS[FALLBACK_EMOTION];
   const [color1, color2, color3] = preset.colors.map(hexToRgb);
   return {
     ...shaderDefaults,
