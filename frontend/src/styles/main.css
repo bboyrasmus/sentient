@@ -202,6 +202,55 @@ body {
   font-weight: 600;
 }
 
+/* Kurztexte zwischen Eingabe und Shader ("antwort" und die Ankündigung).
+   Liegt in #page und läuft damit durch den VHS-Abgriff. Ein- und Ausblenden
+   übernimmt GSAP (showNarration in main.js), hier steht nur der Grundzustand. */
+#narration {
+  position: absolute;
+  inset: 0;
+  z-index: 1; /* über dem Seitenhintergrund, unter dem VHS-Effekt */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10vh 8vw;
+  color: var(--white);
+  font-family: "JetBrains Mono", monospace;
+  font-size: clamp(1.75rem, 3.5vw, 4rem);
+  line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
+  white-space: pre-line;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Ladeanimation nach dem Abschicken: drei Punkte, die von links nach rechts
+   aufblinken. Die Animation selbst macht GSAP (main.js), damit die Updates
+   zuverlässig im VHS-Abgriff ankommen. */
+#loading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  font-size: clamp(3rem, 6vw, 6rem);
+  color: var(--white);
+  opacity: 0;
+  pointer-events: none;
+}
+
+#loading span {
+  width: 0.22em;
+  height: 0.22em;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0.3em currentColor;
+  /* Startzustand; GSAP übernimmt danach das Aufblinken. */
+  opacity: 0.15;
+}
+
 /* Einstieg: mittig im Bildschirm und *über* dem Seitenhintergrund. #page::before
    ist positioniert (z-index: 0), deshalb braucht die Warnung als statisches
    Element sonst kein eigenes z-index – ohne `position` läge sie unter dem

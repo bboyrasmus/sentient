@@ -22,6 +22,8 @@ const volumeSlider = document.querySelector("#volume-slider");
 const volumeValue = document.querySelector("#volume-value");
 const shaderLayer = document.querySelector("#c");
 const resultReadout = document.querySelector("#result");
+const narration = document.querySelector("#narration");
+const loading = document.querySelector("#loading");
 const video = document.querySelector(".video");
 const skipButton = document.querySelector("#skip");
 const logo = document.querySelector(".logo");
@@ -38,6 +40,108 @@ const EASE = "power2.inOut";
 
 const VIDEO_FADE = 0.8;
 
+// Die beiden Texte zwischen Eingabe und Shader. Beide haben eine eigene,
+// feste Haltezeit; die Fades kommen jeweils obendrauf.
+const NARRATION_FADE = 1;
+// Mindestdauer der Ladeanimation. Sie übernimmt die Kunstpause vor der
+// Antwort, zeigt dem User aber sichtbar, dass noch etwas passiert.
+const LOADING_MIN_DURATION = 3;
+// Kurze Pause zwischen Ladeanimation und Antwort.
+const NARRATION_ANSWER_PAUSE = 2;
+const NARRATION_ANSWER_HOLD = 8;
+const NARRATION_LEAD_IN = "Lass mich dir was zeigen...";
+const NARRATION_LEAD_IN_HOLD = 4;
+
+/**
+ * Blendet einen Text mittig ein, hält ihn für `holdSeconds` sichtbar und
+ * blendet ihn wieder aus.
+ *
+ * @param {string} text
+ * @param {number} holdSeconds feste Haltezeit in Sekunden
+ * @returns {Promise} löst auf, wenn der Text vollständig ausgefadet ist
+ */
+function showNarration(text, holdSeconds) {
+  if (!narration || typeof text !== "string" || !text.trim()) {
+    return Promise.resolve();
+  }
+
+  narration.textContent = text;
+
+  return gsap
+    .timeline({ defaults: { ease: EASE } })
+    .fromTo(narration, { opacity: 0 }, { opacity: 1, duration: NARRATION_FADE })
+    .to(narration, { opacity: 0, duration: NARRATION_FADE }, `+=${holdSeconds}`)
+    .call(() => {
+      narration.textContent = "";
+    });
+}
+
+/** Zoomt das Eingabefeld raus und nimmt es aus dem Layout. */
+function fadeOutForm() {
+  return gsap
+    .timeline({ defaults: { ease: EASE } })
+    .to(form, {
+      opacity: 0,
+      scale: 2,
+      pointerEvents: "none", // während des Fades nicht mehr klickbar
+      duration: FADE,
+    })
+    .set(form, { display: "none" });
+}
+
+// --- Ladeanimation -------------------------------------------------------
+// Drei Punkte, die während der API-Anfrage von links nach rechts aufblinken.
+// GSAP statt CSS-Keyframes, damit jedes Style-Update als Änderung im
+// abgegriffenen Inhalt ankommt und vom VHS-Effekt mitgenommen wird.
+const loadingTimeline = (() => {
+  const dots = [...(loading?.querySelectorAll("span") ?? [])];
+  if (!dots.length) return null;
+
+  const timeline = gsap.timeline({
+    repeat: -1,
+    repeatDelay: 0.5,
+    paused: true,
+  });
+
+  dots.forEach((dot, index) => {
+    const start = index * 0.2;
+    timeline
+      .fromTo(
+        dot,
+        { opacity: 0.15 },
+        { opacity: 1, duration: 0.2, ease: "power1.inOut" },
+        start,
+      )
+      .to(
+        dot,
+        { opacity: 0.15, duration: 0.2, ease: "power1.inOut" },
+        start + 0.2,
+      );
+  });
+
+  return timeline;
+})();
+
+function showLoading() {
+  if (!loading) return;
+  loading.style.display = "flex";
+  gsap.to(loading, { opacity: 1, duration: 0.35, ease: EASE });
+  loadingTimeline?.play(0);
+}
+
+function hideLoading() {
+  if (!loading) return Promise.resolve();
+  return gsap.to(loading, {
+    opacity: 0,
+    duration: 0.35,
+    ease: EASE,
+    onComplete: () => {
+      loading.style.display = "none";
+      loadingTimeline?.pause(0);
+    },
+  });
+}
+
 function createAppearTimeline({ withShader }) {
   // Der VHS-Backdrop-Mix ist eine Zahl in einem Options-Objekt und kein
   // DOM-Style: GSAP tweened sie über ein Proxy-Objekt mit onUpdate.
@@ -47,19 +151,8 @@ function createAppearTimeline({ withShader }) {
 
   const timeline = gsap.timeline({ defaults: { ease: EASE } });
 
-  // 1. Eingabefeld zoomt raus. Die Musik bleibt hörbar: Beim Absenden wird
-  //    sie auf das Preset der dominanten Emotion umgestellt (playEmotionMusic).
-  timeline
-    .to(form, {
-      opacity: 0,
-      scale: 2,
-      pointerEvents: "none", // während des Fades nicht mehr klickbar
-      duration: FADE,
-    })
-    .set(form, { display: "none" });
-
-  // 2. Shader wird angezeigt: formularseitig beginnt er, sobald die Timeline
-  //    läuft, also während das Eingabefeld auszoomt.
+  // 1. Shader wird angezeigt: nachdem das Formular ausgeblendet ist und die
+  //    beiden Texte durchgelaufen sind.
   if (withShader) {
     timeline
       .to(page, { "--page-bg-opacity": 0, duration: FADE }, 0)
@@ -90,9 +183,13 @@ function createAppearTimeline({ withShader }) {
       );
   }
 
-  // 3. Klassifikationsergebnis wird angezeigt: erst wenn der Shader voll da ist
-  //    (bzw. wenn kein Shader läuft: nach dem Formular-Fade).
-  timeline.to(resultReadout, { opacity: 0.85, duration: FADE }, FADE);
+  // 2. Klassifikationsergebnis wird angezeigt: mit Shader erst, wenn dieser
+  //    voll da ist; ohne Shader sofort.
+  timeline.to(
+    resultReadout,
+    { opacity: 0.85, duration: FADE },
+    withShader ? FADE : 0,
+  );
 
   return timeline;
 }
@@ -486,7 +583,7 @@ function showShader(classification) {
   shader.start(); // Loop läuft sofort
 
   // Das Erscheinen selbst (Hintergrund ausblenden, VHS-Backdrop hochziehen)
-  // macht createAppearTimeline(), damit Shader und Formular synchron laufen.
+  // macht createAppearTimeline(), nachdem die beiden Texte durch sind.
   return true;
 }
 
@@ -500,17 +597,43 @@ input.addEventListener("keydown", (e) => {
   form.requestSubmit();
 });
 
+// Verhindert doppelte Anfragen, wenn während des Ladens erneut abgeschickt wird.
+let submitting = false;
+
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (submitting) return;
+  submitting = true;
 
   const data = new FormData(form);
   const message = data.get("message");
 
-  const result = await getClassification(message);
+  // Anfrage und Formular-Exit laufen parallel: Der Input reagiert sofort,
+  // statt bis zur Server-Antwort stehen zu bleiben.
+  const request = getClassification(message);
 
-  // Shader und Musik auf die klassifizierte Emotion einstellen, dann das
-  // Erscheinen animieren. Läuft der Shader nicht, bleibt der Hintergrund
-  // stehen – Formular und Ergebnis bekommen trotzdem ihre Animation.
+  // 1. Eingabefeld ausblenden.
+  await fadeOutForm();
+
+  // 2. Ladeanimation zeigen, bis die Antwort da ist – mindestens aber
+  //    LOADING_MIN_DURATION, damit die Punkte nicht nur kurz aufblitzen.
+  const minLoading = gsap.delayedCall(LOADING_MIN_DURATION, () => {});
+  showLoading();
+
+  const result = await request;
+  await minLoading;
+  await hideLoading();
+
+  // 3. Die Antwort der KI und danach die Ankündigung des Shaders zeigen.
+  if (result?.antwort) {
+    await gsap.delayedCall(NARRATION_ANSWER_PAUSE, () => {});
+    await showNarration(result.antwort, NARRATION_ANSWER_HOLD);
+  }
+  await showNarration(NARRATION_LEAD_IN, NARRATION_LEAD_IN_HOLD);
+
+  // 4. Shader und Musik auf die klassifizierte Emotion einstellen, dann das
+  //    Erscheinen animieren. Läuft der Shader nicht, bleibt der Hintergrund
+  //    stehen – das Ergebnis bekommt trotzdem seine Animation.
   const shaderReady = showShader(result);
   showResult(result);
   playEmotionMusic(result?.dominant);

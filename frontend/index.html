@@ -104,6 +104,19 @@
         <textarea id="input" name="message"></textarea>
         <input type="submit" value="Zeig es mir" id="confirm" />
       </form>
+
+      <div id="narration" role="status" aria-live="polite"></div>
+
+      <div
+        id="loading"
+        role="status"
+        aria-live="polite"
+        aria-label="Antwort wird geladen"
+      >
+        <span></span>
+        <span></span>
+        <span></span>
+      </div>
     </div>
 
     <canvas id="vhs-source"></canvas>
