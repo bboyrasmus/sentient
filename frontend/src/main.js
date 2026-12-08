@@ -11,6 +11,8 @@ import {
 } from "./audio.js";
 import { createShader } from "./shader.js";
 import { gsap } from "gsap";
+import { press, release, wireUp } from "button-sounds";
+import { Howler } from "howler";
 
 // Elemente
 const page = document.querySelector("#page");
@@ -18,6 +20,7 @@ const source = document.querySelector("#vhs-source");
 const output = document.querySelector("#vhs-output");
 const form = document.querySelector("form.main");
 const input = document.querySelector("#input");
+const confirmButton = document.querySelector("#confirm");
 const volumeSlider = document.querySelector("#volume-slider");
 const volumeValue = document.querySelector("#volume-value");
 const shaderLayer = document.querySelector("#c");
@@ -33,6 +36,12 @@ const logo = document.querySelector(".logo");
 const query = new URLSearchParams(location.search);
 const DEBUG = query.has("debug");
 const DEBUG_EMOTION = query.get("debug") || null;
+
+// --- Button Sounds einfügen ----------------------------------------------
+// Sounds kommen von https://buttons.joshwcomeau.com/
+wireUp(input, "hi75-medium");
+wireUp(skipButton, "hi75-medium");
+wireUp(confirmButton, "hi75-medium");
 
 // --- Animation (GSAP) ----------------------------------------------------
 const FADE = 1.8;
@@ -200,14 +209,17 @@ function createAppearTimeline({ withShader }) {
 initAudio({ ambientNoise: !DEBUG });
 
 // --- Lautstärke-Regler ---------------------------------------------------
-// Der Regler ist der Master für alles Hörbare: Musik (Tone-Bus in audio.js)
-// und Video. `video.volume` ist ein linearer Faktor 0..1 – deshalb dieselbe
-// Kurve wie der Master-Bus, sonst fühlt sich der Regler beim Video anders an.
-// 0 heißt Stille, `video.muted` muss hier also nie gesetzt werden.
+// Der Regler ist der Master für alles Hörbare: Musik (Tone-Bus in audio.js),
+// Button-Sounds (Howler) und Video. `video.volume` ist ein linearer Faktor
+// 0..1 – deshalb dieselbe Kurve wie der Master-Bus, sonst fühlt sich der
+// Regler beim Video anders an. 0 heißt Stille, `video.muted` muss hier also
+// nie gesetzt werden.
 function applyVolume(value) {
   if (volumeValue) volumeValue.textContent = String(Math.round(value));
+  const gain = volumeToGain(value);
   setVolume(value);
-  if (video) video.volume = volumeToGain(value);
+  Howler.volume(gain);
+  if (video) video.volume = gain;
 }
 
 if (volumeSlider) {
@@ -232,6 +244,8 @@ if (volumeSlider) {
 // Elemente liegen in #page und laufen damit durch den VHS-Capture.
 const warning = document.querySelector("#warning");
 const warningButton = warning?.querySelector("button");
+
+wireUp(warningButton, "hi75-medium");
 
 /**
  * Spielt das Video von vorne ab und löst sich auf, wenn es zu Ende ist.
@@ -588,6 +602,10 @@ function showShader(classification) {
 }
 
 // --- Event Listener --------------------------------
+
+// Buttonsounds beim Tippen
+input.addEventListener("keydown", () => press("hi75-medium"));
+input.addEventListener("keyup", () => release("hi75-medium"));
 
 // Enter schickt das Formular ab, statt einen Absatz einzufügen. Während einer
 // IME-Komposition (z. B. japanische Eingabe) nicht eingreifen.
