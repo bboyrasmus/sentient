@@ -4,11 +4,17 @@
   --white_light: #dbf5c766;
   --orange: #c45408;
   --green: #477459;
+  /* Cursor-Bilder liegen bereits in Zielgröße (32x32) in public/. CSS kann
+     Cursor-Bilder nicht skalieren – die Dateigröße bestimmt die Darstellung. */
+  --cursor-arrow: url("/cursor.png");
+  --cursor-hand: url("/cursor-pointer.png");
 }
 
 * {
   margin: 0px;
   box-sizing: border-box;
+  /* Hotspot = Pfeilspitze, damit Klicks genau dort landen. */
+  cursor: var(--cursor-arrow) 5 0, auto;
 }
 
 ::selection {
@@ -97,7 +103,7 @@ body {
   border: 1px solid var(--white);
   border-radius: 3px;
   padding: 8px 16px;
-  cursor: cell;
+  cursor: var(--cursor-hand) 11 0, pointer;
 }
 
 /* Lautstärke oben rechts */
@@ -130,7 +136,7 @@ body {
   border-radius: 2px;
   background: rgba(231, 233, 238, 0.35);
   outline: none;
-  cursor: cell;
+  cursor: var(--cursor-hand) 11 0, pointer;
 }
 
 #volume-slider::-webkit-slider-thumb {
@@ -300,7 +306,7 @@ body {
   border-style: solid;
   border: none;
   padding: 8px;
-  cursor: cell;
+  cursor: var(--cursor-hand) 11 0, pointer;
   margin-top: 20px;
 }
 
@@ -367,7 +373,7 @@ body {
   border-style: solid;
   border: none;
   padding: 8px;
-  cursor: cell;
+  cursor: var(--cursor-hand) 11 0, pointer;
 }
 
 #vhs-source {
@@ -429,7 +435,7 @@ body {
   background: rgb(0 0 0 / 55%);
   border: 1px solid rgb(255 255 255 / 25%);
   border-radius: 3px;
-  cursor: pointer;
+  cursor: var(--cursor-hand) 11 0, pointer;
 }
 
 #shader-debug button:hover {
