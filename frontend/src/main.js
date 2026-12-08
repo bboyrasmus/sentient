@@ -492,6 +492,14 @@ function showShader(classification) {
 
 // --- Event Listener --------------------------------
 
+// Enter schickt das Formular ab, statt einen Absatz einzufügen. Während einer
+// IME-Komposition (z. B. japanische Eingabe) nicht eingreifen.
+input.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.isComposing) return;
+  e.preventDefault();
+  form.requestSubmit();
+});
+
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
 
