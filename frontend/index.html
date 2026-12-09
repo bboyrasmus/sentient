@@ -53,11 +53,12 @@
 
       <div id="warning">
         <img src="/warning.svg" alt="warning" />
-        <p>Willkommen! <br />Ein paar Dinge vorweg:</p>
+        <p>Schön, dass du hergefunden hast! <br />Ein paar Dinge vorweg:</p>
         <p>
-          Was jetzt folgt, ist eine immersive Erfahrung durch den eigenen Kopf.
-          Dabei kommt es auch zum Einsatz von flackernden Lichtern und zur
-          Darstellung von sensiblen Inhalten wie Krieg.
+          Was jetzt folgt, ist ein interaktiver Erfahrungsraum zur
+          audiovisuellen Übersetzung und Reflexion innerer Zustände. Dabei kommt
+          es auch zum Einsatz von flackernden Lichtern und zur Darstellung von
+          sensiblen Inhalten wie Krieg.
         </p>
         <p>
           Wenn du damit keine Probleme hast, dann lass dich gerne drauf ein.
@@ -66,6 +67,12 @@
             Tipp: Am besten ist die Erfahrung auf einem großen Bildschirm mit
             Kopfhörern!
           </i>
+        </p>
+        <p class="note">
+          <i
+            >Hinweis: Deine Eingaben werden von einem OpenAI Modell
+            verarbeitet.</i
+          >
         </p>
         <button>Los gehts!</button>
       </div>
@@ -101,7 +108,7 @@
 
       <form class="main" action="" autocomplete="off">
         <label for="input" class="input-label">> Was ist da in dir?</label>
-        <textarea id="input" name="message"></textarea>
+        <textarea id="input" name="message" autofocus></textarea>
         <input type="submit" value="Zeig es mir" id="confirm" />
       </form>
 
