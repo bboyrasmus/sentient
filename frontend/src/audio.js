@@ -184,8 +184,10 @@ function buildGraph() {
   }).connect(noiseGain);
   new Tone.Noise("pink").connect(noiseFilter).start();
 
-  // Long space reverb for floaty ambience
-  reverb = new Tone.Reverb({ decay: 10, wet: 0.75 }).connect(musicGain);
+  // Long space reverb for floaty ambience. Die Impulsantwort kostet auf
+  // schwächeren Rechnern Echtzeit-CPU: 10 s haben den Audio-Thread komplett
+  // ausgelastet (Aussetzer). 4 s klingen noch lang, lassen aber Luft.
+  reverb = new Tone.Reverb({ decay: 4, wet: 0.75 }).connect(musicGain);
 
   // Das Rauschen bekommt nur den Raum, nicht Chorus und Delay.
   noiseGain.connect(reverb);
@@ -207,9 +209,11 @@ function buildGraph() {
   chorus.start();
 
   // Ambient Pad
+  // Zwei statt drei Saiten pro Note und ein kürzeres Release: Die Akkorde
+  // überlappen sich dadurch weniger, was ebenfalls Audio-CPU spart.
   padPolySynth = new Tone.PolySynth(Tone.Synth, {
-    oscillator: { type: "fatsine", count: 3, spread: 25 },
-    envelope: { attack: 4, decay: 5, sustain: 0.85, release: 6 },
+    oscillator: { type: "fatsine", count: 2, spread: 25 },
+    envelope: { attack: 4, decay: 5, sustain: 0.85, release: 3 },
   }).connect(chorus);
   padPolySynth.volume.value = -16;
 }
