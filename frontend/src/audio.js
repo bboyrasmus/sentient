@@ -293,6 +293,18 @@ export function playEmotionMusic(emotion, fade = 1.8) {
   triggerEmotionAudio(EMOTION_MUSIC[key] ?? EMOTION_MUSIC.neutral);
 }
 
+/**
+ * Emotionsmusik wieder ausblenden, ohne das Grundrauschen anzufassen.
+ * Der laufende Akkordwechsel wird gestoppt; beim nächsten
+ * playEmotionMusic() beginnt das neue Preset von vorn.
+ *
+ * @param {number} fade Ausblendzeit in Sekunden
+ */
+export function stopEmotionMusic(fade = 1.8) {
+  stopChordProgression();
+  setMusicMuted(true, fade);
+}
+
 /** Laufenden Akkordwechsel stoppen und den aktuellen Akkord ausklingen lassen. */
 function stopChordProgression() {
   if (chordTimer) {

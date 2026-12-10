@@ -7,6 +7,7 @@ import {
   setVolume,
   startAmbientNoise,
   stopAmbientNoise,
+  stopEmotionMusic,
   volumeToGain,
 } from "./audio.js";
 import { createShader } from "./shader.js";
@@ -48,6 +49,13 @@ const FADE = 1.8;
 const EASE = "power2.inOut";
 
 const VIDEO_FADE = 0.8;
+
+// Übergangswerte der Shader-Ansicht, die GSAP über Proxy-Objekte animiert:
+// VHS-Backdrop-Mix (0..1) und Shader-Maske (Breite/Höhe in Bildschirm-
+// Einheiten). Sie liegen auf Modulebene, damit der Rückweg zur Eingabe
+// denselben Zustand zurücksetzen kann, den createAppearTimeline() aufbaut.
+const vhsBackdrop = { mix: 0 };
+const shaderMask = { width: 0, height: 0 };
 
 // Die beiden Texte zwischen Eingabe und Shader. Beide haben eine eigene,
 // feste Haltezeit; die Fades kommen jeweils obendrauf.
@@ -152,12 +160,6 @@ function hideLoading() {
 }
 
 function createAppearTimeline({ withShader }) {
-  // Der VHS-Backdrop-Mix ist eine Zahl in einem Options-Objekt und kein
-  // DOM-Style: GSAP tweened sie über ein Proxy-Objekt mit onUpdate.
-  const backdrop = { mix: 0 };
-  // Dasselbe Muster für die Shader-Maske (Breite/Höhe in Bildschirm-Einheiten).
-  const mask = { width: 0, height: 0 };
-
   const timeline = gsap.timeline({ defaults: { ease: EASE } });
 
   // 1. Shader wird angezeigt: nachdem das Formular ausgeblendet ist und die
@@ -166,26 +168,26 @@ function createAppearTimeline({ withShader }) {
     timeline
       .to(page, { "--page-bg-opacity": 0, duration: FADE }, 0)
       .to(
-        backdrop,
+        vhsBackdrop,
         {
           mix: 1,
           duration: FADE,
-          onUpdate: () => vhs?.setOptions({ backdrop: backdrop.mix }),
+          onUpdate: () => vhs?.setOptions({ backdrop: vhsBackdrop.mix }),
         },
         0,
       )
       // Die Maske zieht von 0 auf 200 auf (200 = Länge der kurzen Bildkante):
       // der Shader wächst aus der Bildmitte heraus, statt hart umzuschalten.
       .to(
-        mask,
+        shaderMask,
         {
           width: 200,
           height: 200,
           duration: 6,
           onUpdate: () =>
             shader?.setParams({
-              "masks.0.width": mask.width,
-              "masks.0.height": mask.height,
+              "masks.0.width": shaderMask.width,
+              "masks.0.height": shaderMask.height,
             }),
         },
         0,
@@ -585,11 +587,12 @@ function showShader(classification) {
 
     // Startwerte merken: presetParams() setzt sie vor jedem Preset zurück.
     shaderDefaults = flattenParams(structuredClone(shader.params));
-
-    // Ab jetzt liest der VHS-Effekt den Shader-Canvas als Backdrop-Textur:
-    // er läuft durch dieselbe Verzerrung wie die UI.
-    vhs?.setBackdrop?.(shader.canvas);
   }
+
+  // Ab jetzt liest der VHS-Effekt den Shader-Canvas als Backdrop-Textur:
+  // er läuft durch dieselbe Verzerrung wie die UI. Auch nach einem Rückweg
+  // zur Eingabe wird der Backdrop hier wieder gesetzt.
+  vhs?.setBackdrop?.(shader.canvas);
 
   // Parameter des Presets setzen
   shader.setParams(presetParams(classification?.dominant));
@@ -600,6 +603,101 @@ function showShader(classification) {
   // macht createAppearTimeline(), nachdem die beiden Texte durch sind.
   return true;
 }
+
+// --- Rückweg zur Eingabe --------------------------------------------------
+// Enter auf dem Shader-Bildschirm führt zurück zur Eingabe. Dabei wird alles
+// zurückgesetzt, was der Submit-Durchlauf verändert hat, damit der nächste
+// Durchlauf wieder bei null beginnt.
+let appearTimeline = null;
+let shaderViewActive = false;
+let returningToInput = false;
+
+function returnToInput() {
+  if (!shaderViewActive || returningToInput) return;
+  returningToInput = true;
+  shaderViewActive = false;
+
+  // Laufende Einblendung stoppen, sonst überschreibt sie den Reset.
+  appearTimeline?.kill();
+  appearTimeline = null;
+  gsap.killTweensOf([form, resultReadout, narration, loading]);
+
+  // Neue, leere Eingabe vorbereiten. Bis zum Ende der Animation bleibt das
+  // Formular nicht klickbar, damit nicht mitten im Übergang abgeschickt wird.
+  input.value = "";
+  form.style.display = "flex";
+  form.style.pointerEvents = "none";
+
+  const timeline = gsap.timeline({
+    defaults: { ease: EASE },
+    onComplete: () => {
+      // Shader-Loop anhalten und die Übergangswerte für den nächsten Aufruf
+      // exakt auf den Startzustand setzen.
+      shader?.stop();
+      shader?.setParams({ "masks.0.width": 0, "masks.0.height": 0 });
+      vhs?.setOptions({ backdrop: 0 });
+
+      // Anzeigen der Shader-Ansicht leeren.
+      resultReadout.replaceChildren();
+      narration.textContent = "";
+
+      form.style.pointerEvents = "";
+      submitting = false;
+      returningToInput = false;
+      input.focus();
+    },
+  });
+
+  timeline
+    // Seitenhintergrund wieder einblenden, Shader-Backdrop und Maske abbauen.
+    .to(page, { "--page-bg-opacity": 1, duration: FADE }, 0)
+    .to(
+      vhsBackdrop,
+      {
+        mix: 0,
+        duration: FADE,
+        onUpdate: () => vhs?.setOptions({ backdrop: vhsBackdrop.mix }),
+      },
+      0,
+    )
+    .to(
+      shaderMask,
+      {
+        width: 0,
+        height: 0,
+        duration: FADE,
+        onUpdate: () =>
+          shader?.setParams({
+            "masks.0.width": shaderMask.width,
+            "masks.0.height": shaderMask.height,
+          }),
+      },
+      0,
+    )
+    // Ergebnis und ggf. noch sichtbaren Text ausblenden.
+    .to(resultReadout, { opacity: 0, duration: FADE }, 0)
+    .to(narration, { opacity: 0, duration: FADE }, 0)
+    // Formular wie beim ersten Mal einblenden.
+    .fromTo(
+      form,
+      { opacity: 0, scale: 0.9 },
+      { opacity: 1, scale: 1, duration: FADE },
+      0.15,
+    );
+
+  // Klang wie vor dem Absenden: Emotionsmusik aus, Grundrauschen an.
+  stopEmotionMusic(FADE);
+  startAmbientNoise(FADE);
+}
+
+// Enter während der Shader-Ansicht führt zurück zur Eingabe. IME-Kompositionen
+// und Auto-Repeat beim Gedrückthalten nicht als Auslöser nehmen.
+window.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.isComposing || e.repeat) return;
+  if (!shaderViewActive) return;
+  e.preventDefault();
+  returnToInput();
+});
 
 // --- Event Listener --------------------------------
 
@@ -656,7 +754,10 @@ form.addEventListener("submit", async (e) => {
   showResult(result);
   playEmotionMusic(result?.dominant);
   stopAmbientNoise(FADE);
-  createAppearTimeline({ withShader: shaderReady }).play();
+  appearTimeline = createAppearTimeline({ withShader: shaderReady });
+  appearTimeline.play();
+  // Ab jetzt führt Enter zurück zur Eingabe (siehe returnToInput()).
+  shaderViewActive = true;
 });
 
 // --- VHS effect -------------------------------------
