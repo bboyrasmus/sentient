@@ -39,7 +39,7 @@ export const EMOTION_MUSIC = {
   neutral: DEFAULT_EMOTION,
   freude: {
     bpm: 115,
-    sound: { attack: 2, release: 2, volume: -15, reverbWet: 0.65 },
+    sound: { attack: 1, release: 2, volume: -15, reverbWet: 0.65 },
     chords: [
       ["A3", "C#4", "E4"],
       ["D3", "F#3", "A3"],
@@ -59,7 +59,7 @@ export const EMOTION_MUSIC = {
   },
   angst: {
     bpm: 85,
-    sound: { attack: 1.5, release: 2, volume: -15, reverbWet: 0.6 },
+    sound: { attack: 1, release: 3, volume: -15, reverbWet: 0.6 },
     chords: [
       ["Eb3", "Gb3", "Bb3"],
       ["Db3", "F3", "Ab3"],
@@ -79,7 +79,7 @@ export const EMOTION_MUSIC = {
   },
   zorn: {
     bpm: 125,
-    sound: { attack: 1.5, release: 2, volume: -14, reverbWet: 0.4 },
+    sound: { attack: 1, release: 1, volume: -14, reverbWet: 0.4 },
     chords: [
       ["G#3", "B3", "D#4"],
       ["E3", "G#3", "B3"],
