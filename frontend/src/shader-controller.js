@@ -45,8 +45,8 @@ export function showShader(classification) {
   // zur Eingabe wird der Backdrop hier wieder gesetzt.
   getVhs()?.setBackdrop?.(shader.canvas);
 
-  // Parameter des Presets setzen
-  shader.setParams(presetParams(classification?.dominant, shaderDefaults));
+  // Parameter aus der Klassifikation setzen (Preset + Arousal -> speed)
+  shader.setParams(presetParams(classification, shaderDefaults));
 
   shader.start(); // Loop läuft sofort
 

@@ -18,7 +18,10 @@ import { DEBUG, DEBUG_EMOTION, page } from "./dom.js";
  * @returns {boolean} ob der Shader läuft
  */
 function debugShowShader(emotion) {
-  if (!showShader({ dominant: emotion })) return false;
+  // Synthetische Klassifikation mit Score 1: Preset und Signatur-Parameter
+  // der gewählten Emotion greifen dann wie bei einer echten Klassifikation.
+  // ("neutral" ist keine Skala – Score 1 wird ignoriert, Preset bleibt neutral.)
+  if (!showShader({ dominant: emotion, [emotion]: 1 })) return false;
   // Ohne die Timeline bliebe die Einblend-Maske auf 0, der Shader wäre
   // unsichtbar. Im Debug-Modus stört sie ohnehin nur.
   getShader().setParams({ masksEnabled: false });
