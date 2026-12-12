@@ -3,10 +3,14 @@ import * as Tone from "tone";
 // --- Konstanten ----------------------------------------------------------
 const CHORD_BARS = 2; // Takte pro Akkord
 const chordDurationSeconds = (bpm) => CHORD_BARS * 4 * (60 / bpm);
+/** Übergangszeit (s) für Lautstärke-/Wet-Änderungen beim Emotionswechsel. */
+const SOUND_TRANSITION = 1.5;
 
 // Neutrales Basis-Preset; gilt auch für unbekannte Emotionen.
 export const DEFAULT_EMOTION = {
   bpm: 75,
+  // Klang-Defaults des Graphen; Presets überschreiben nur, was abweicht.
+  sound: { attack: 4, release: 3, volume: -16, reverbWet: 0.5 },
   chords: [
     ["G3", "B3", "D4"],
     ["C3", "E3", "G3"],
@@ -25,12 +29,17 @@ export const DEFAULT_EMOTION = {
  * - Passende Stimmung eingestellt
  * - Eine Akkordfolge dort ausgesucht
  * - Akkordfolgen von ChatGPT in Noten umwandeln
- * - BPM nach Gefühl ergänzt
+ * - BPM und Sound nach Gefühl ergänzt:
+ *    - attack: Einklingzeit
+ *    - release: Ausklingzeit
+ *    - volume: Lautstärke in db
+ *    - reverbWet: Hall-Anteil (0 ist nah, 1 ist weit entfernt)
  */
 export const EMOTION_MUSIC = {
   neutral: DEFAULT_EMOTION,
   freude: {
     bpm: 115,
+    sound: { attack: 2, release: 2, volume: -15, reverbWet: 0.65 },
     chords: [
       ["A3", "C#4", "E4"],
       ["D3", "F#3", "A3"],
@@ -40,6 +49,7 @@ export const EMOTION_MUSIC = {
   },
   trauer: {
     bpm: 65,
+    sound: { attack: 6, release: 4, volume: -18, reverbWet: 0.85 },
     chords: [
       ["Bb3", "Db4", "F4"],
       ["Gb3", "Bb3", "Db4"],
@@ -49,6 +59,7 @@ export const EMOTION_MUSIC = {
   },
   angst: {
     bpm: 85,
+    sound: { attack: 1.5, release: 2, volume: -15, reverbWet: 0.6 },
     chords: [
       ["Eb3", "Gb3", "Bb3"],
       ["Db3", "F3", "Ab3"],
@@ -58,6 +69,7 @@ export const EMOTION_MUSIC = {
   },
   liebe: {
     bpm: 75,
+    sound: { attack: 5, release: 3.5, volume: -17, reverbWet: 0.8 },
     chords: [
       ["Bb3", "Db4", "F4"],
       ["Ab3", "C4", "Eb4"],
@@ -67,6 +79,7 @@ export const EMOTION_MUSIC = {
   },
   zorn: {
     bpm: 125,
+    sound: { attack: 1.5, release: 2, volume: -14, reverbWet: 0.4 },
     chords: [
       ["G#3", "B3", "D#4"],
       ["E3", "G#3", "B3"],
@@ -76,6 +89,7 @@ export const EMOTION_MUSIC = {
   },
   ekel: {
     bpm: 90,
+    sound: { attack: 2.5, release: 2.5, volume: -16, reverbWet: 0.65 },
     chords: [
       ["G#3", "B3", "D#4"],
       ["F#3", "A#3", "C#4"],
@@ -207,7 +221,10 @@ function buildGraph() {
   // Long space reverb for floaty ambience. Die Impulsantwort kostet auf
   // schwächeren Rechnern Echtzeit-CPU: 10 s haben den Audio-Thread komplett
   // ausgelastet (Aussetzer). 4 s klingen noch lang, lassen aber Luft.
-  reverb = new Tone.Reverb({ decay: 4, wet: 0.75 }).connect(musicGain);
+  reverb = new Tone.Reverb({
+    decay: 4,
+    wet: DEFAULT_EMOTION.sound.reverbWet,
+  }).connect(musicGain);
 
   // Das Rauschen bekommt nur den Raum, nicht Chorus und Delay.
   noiseGain.connect(reverb);
@@ -233,9 +250,14 @@ function buildGraph() {
   // überlappen sich dadurch weniger, was ebenfalls Audio-CPU spart.
   padPolySynth = new Tone.PolySynth(Tone.Synth, {
     oscillator: { type: "fatsine", count: 2, spread: 25 },
-    envelope: { attack: 4, decay: 5, sustain: 0.85, release: 3 },
+    envelope: {
+      attack: DEFAULT_EMOTION.sound.attack,
+      decay: 5,
+      sustain: 0.85,
+      release: DEFAULT_EMOTION.sound.release,
+    },
   }).connect(chorus);
-  padPolySynth.volume.value = -16;
+  padPolySynth.volume.value = DEFAULT_EMOTION.sound.volume;
 }
 
 // --- Start ---------------------------------------------------------------
@@ -262,7 +284,7 @@ async function startAudio() {
     await Promise.all([Tone.start(), reverb.ready]);
     if (audioStarted) return;
     audioStarted = true;
-    Tone.Transport.start();
+    Tone.getTransport().start();
     // Kein Default-Sound beim Freigeben: Stille bis playEmotionMusic().
     // Nur ein Wunsch, der vor der Freigabe kam, wird nachgeholt.
     if (pendingEmotion) triggerEmotionAudio(pendingEmotion);
@@ -335,15 +357,41 @@ function stopChordProgression() {
 }
 
 /**
- * Spielt die drei Akkorde eines Presets nacheinander und beginnt danach wieder
- * beim ersten. Jeder Akkord wird nach CHORD_DURATION freigegeben; das lange
- * Release des Pads lässt die Akkorde ineinander übergehen.
+ * Stellt Pad-Hüllkurve, Pad-Lautstärke und Reverb-Anteil auf ein Emotions-Preset
+ * ein. Fehlende Werte fallen auf DEFAULT_EMOTION.sound zurück. Hüllkurve und
+ * Lautstärke/«wet» werden erst ab der nächsten Note wirksam bzw. sanft über
+ * SOUND_TRANSITION gerampt, der laufende Akkord wird vom Wechsel nicht zerschnitten.
+ *
+ * @param {{attack?: number, release?: number, volume?: number, reverbWet?: number}} sound
  */
-function startChordProgression(chords, bpm = DEFAULT_EMOTION.bpm) {
+function applyEmotionSound(sound) {
+  if (!padPolySynth || !reverb) return;
+
+  const defaults = DEFAULT_EMOTION.sound;
+  padPolySynth.set({
+    envelope: {
+      attack: sound?.attack ?? defaults.attack,
+      release: sound?.release ?? defaults.release,
+    },
+  });
+  padPolySynth.volume.rampTo(
+    sound?.volume ?? defaults.volume,
+    SOUND_TRANSITION,
+  );
+  reverb.wet.rampTo(sound?.reverbWet ?? defaults.reverbWet, SOUND_TRANSITION);
+}
+
+/**
+ * Spielt die Akkorde eines Presets nacheinander und beginnt danach wieder beim
+ * ersten. Die Haltedauer folgt aus der BPM des Presets (CHORD_BARS Takte); das
+ * lange Release des Pads lässt die Akkorde ineinander übergehen.
+ */
+function startChordProgression(chords, bpm = DEFAULT_EMOTION.bpm, sound) {
   stopChordProgression();
   if (!audioStarted || !chords?.length) return;
 
-  Tone.Transport.bpm.value = bpm;
+  Tone.getTransport().bpm.value = bpm;
+  applyEmotionSound(sound);
   const chordDuration = chordDurationSeconds(bpm);
 
   let index = 0;
@@ -362,7 +410,7 @@ function startChordProgression(chords, bpm = DEFAULT_EMOTION.bpm) {
 
 /**
  * Setzt den Klang auf ein Emotions-Preset. Erwartet die Form von
- * DEFAULT_EMOTION (`chords` mit drei Akkorden).
+ * DEFAULT_EMOTION (`bpm`, `chords`, `sound`).
  */
 export function triggerEmotionAudio(emotion) {
   if (!emotion) return;
@@ -379,5 +427,6 @@ export function triggerEmotionAudio(emotion) {
   startChordProgression(
     emotion.chords ?? DEFAULT_EMOTION.chords,
     emotion.bpm ?? DEFAULT_EMOTION.bpm,
+    emotion.sound ?? DEFAULT_EMOTION.sound,
   );
 }
