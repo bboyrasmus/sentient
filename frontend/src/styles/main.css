@@ -42,11 +42,16 @@ body {
   position: absolute;
   top: -24px;
   left: 16px;
-  z-index: 1; /* über der Shader-Ebene */
+  /* Über dem Eingabe-Formular (.main, z-index: 1, deckt den ganzen Screen
+     ab) – sonst frisst das Formular die Klicks auf das Logo. */
+  z-index: 2;
   display: block;
   height: 150px;
   width: auto;
   object-fit: contain;
+  cursor:
+    var(--cursor-hand) 11 0,
+    pointer;
 }
 
 #page {
