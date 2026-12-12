@@ -1946,7 +1946,7 @@ export function createShader(container, options = {}) {
    * - Shader-Parameter ohne Präfix: `glow`, `wobble`, `chromaSplit`, `spectrum`, …
    * - verschachtelt mit Punkt: `"lens.spread"`, `"pointer.glow"`
    * - Engine-Einstellungen: `background` ([r, g, b])
-   * - Farben aus main.js: `objectColorLight` / `objectColorDark` /
+   * - Farben aus presets.js: `objectColorLight` / `objectColorDark` /
    *   `backgroundColor` (je [r, g, b], 0..1)
    *
    * Nicht animierbar, weil die Engine sie beim Mounten festhält:

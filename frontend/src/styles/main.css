@@ -60,7 +60,7 @@ body {
   height: 100%;
   /* Kein eigener Hintergrund: der liegt in #page::before, damit er sich
      ausblenden lässt, ohne die UI darüber mitzunehmen. GSAP tweened beim
-     Abschicken diese Variable (siehe main.js) – deshalb hier kein transition,
+     Abschicken diese Variable (siehe flow.js) – deshalb hier kein transition,
      das würde jedem Frame des Tweens hinterherlaufen. */
   --page-bg-opacity: 1;
 }
@@ -182,7 +182,7 @@ body {
 
 /* Ergebnis der Klassifizierung: oben rechts, unter dem Lautstärkeregler.
    Taucht erst auf, wenn das Formular ausgefadet ist – das Einblenden macht die
-   GSAP-Timeline in main.js, hier steht nur der Zustand davor. */
+   GSAP-Timeline in flow.js, hier steht nur der Zustand davor. */
 #result {
   position: absolute;
   top: 52px;
@@ -221,7 +221,7 @@ body {
 
 /* Kurztexte zwischen Eingabe und Shader ("antwort" und die Ankündigung).
    Liegt in #page und läuft damit durch den VHS-Abgriff. Ein- und Ausblenden
-   übernimmt GSAP (showNarration in main.js), hier steht nur der Grundzustand. */
+   übernimmt GSAP (showNarration in animation.js), hier steht nur der Grundzustand. */
 #narration {
   position: absolute;
   inset: 0;
@@ -242,7 +242,7 @@ body {
 }
 
 /* Ladeanimation nach dem Abschicken: drei Punkte, die von links nach rechts
-   aufblinken. Die Animation selbst macht GSAP (main.js), damit die Updates
+   aufblinken. Die Animation selbst macht GSAP (animation.js), damit die Updates
    zuverlässig im VHS-Abgriff ankommen. */
 #loading {
   position: absolute;
