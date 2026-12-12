@@ -1,66 +1,86 @@
 import * as Tone from "tone";
 
 // --- Konstanten ----------------------------------------------------------
-/** Haltedauer eines Pad-Akkords in Sekunden, bevor der nächste beginnt. */
-const CHORD_DURATION = 12;
+const CHORD_BARS = 2; // Takte pro Akkord
+const chordDurationSeconds = (bpm) => CHORD_BARS * 4 * (60 / bpm);
 
 // Neutrales Basis-Preset; gilt auch für unbekannte Emotionen.
 export const DEFAULT_EMOTION = {
+  bpm: 75,
   chords: [
-    ["C3", "G3", "E4", "B4"], // Cmaj7
-    ["A3", "E4", "G4", "C5"], // Am7
-    ["F3", "C4", "A4", "E5"], // Fmaj7
+    ["G3", "B3", "D4"],
+    ["C3", "E3", "G3"],
+    ["D3", "F#3", "A3"],
+    ["G3", "B3", "D4"],
   ],
 };
 
 /**
- * Hintergrundmusik je dominanter Emotion. Gleiche Form wie DEFAULT_EMOTION:
- * `chords` enthält drei Pad-Akkorde, die nacheinander im Loop laufen.
- * Neue Emotionen einfach hier ergänzen – der Rest des Audio-Graphen bleibt
- * unverändert.
+ * Hintergrundmusik je dominanter Emotion
+ *
+ * Vorgehen:
+ * - Emotion unter https://blog.flat.io/de/die-richtige-tonart-waehlen/ rausgesucht
+ * - Tonart genommen
+ * - Tonart unter https://www.toolszone.net/de/tools/chord-progression-generator eingestellt
+ * - Passende Stimmung eingestellt
+ * - Eine Akkordfolge dort ausgesucht
+ * - Akkordfolgen von ChatGPT in Noten umwandeln
+ * - BPM nach Gefühl ergänzt
  */
 export const EMOTION_MUSIC = {
   neutral: DEFAULT_EMOTION,
   freude: {
+    bpm: 115,
     chords: [
-      ["D3", "A3", "F#4", "C#5"], // Dmaj7
-      ["G3", "D4", "B4", "F#5"], // Gmaj7
-      ["A3", "E4", "G4", "C#5"], // A7
+      ["A3", "C#4", "E4"],
+      ["D3", "F#3", "A3"],
+      ["E3", "G#3", "B3"],
+      ["A3", "C#4", "E4"],
     ],
   },
   trauer: {
+    bpm: 65,
     chords: [
-      ["D3", "A3", "F4", "C5"], // Dm7
-      ["Bb2", "F3", "D4", "A4"], // Bbmaj7
-      ["G2", "D3", "F3", "Bb3"], // Gm7
+      ["Bb3", "Db4", "F4"],
+      ["Gb3", "Bb3", "Db4"],
+      ["Db3", "F3", "Ab3"],
+      ["Ab3", "C4", "Eb4"],
     ],
   },
   angst: {
+    bpm: 85,
     chords: [
-      ["D3", "Ab3", "A3", "Eb4"], // Dissonanter Cluster
-      ["Eb3", "A3", "Bb3", "E4"], // Cluster, einen Halbton höher
-      ["C#3", "G3", "Ab3", "D4"], // Cluster, einen Halbton tiefer
+      ["Eb3", "Gb3", "Bb3"],
+      ["Db3", "F3", "Ab3"],
+      ["Cb3", "Eb3", "Gb3"],
+      ["Db3", "F3", "Ab3"],
     ],
   },
   liebe: {
+    bpm: 75,
     chords: [
-      ["F3", "C4", "A4", "E5"], // Fmaj7
-      ["D3", "A3", "F4", "C5"], // Dm7
-      ["Bb2", "F3", "D4", "A4"], // Bbmaj7
+      ["Bb3", "Db4", "F4"],
+      ["Ab3", "C4", "Eb4"],
+      ["Gb3", "Bb3", "Db4"],
+      ["F3", "A3", "C4"],
     ],
   },
   zorn: {
+    bpm: 125,
     chords: [
-      ["C2", "Gb2", "C3", "Gb3"], // Tritonus-Schichtung
-      ["Db2", "G2", "Db3", "G3"], // Tritonus, einen Halbton höher
-      ["C2", "Gb2", "B2", "F3"], // Tritonus-Variante
+      ["G#3", "B3", "D#4"],
+      ["E3", "G#3", "B3"],
+      ["B3", "D#4", "F#4"],
+      ["F#3", "A#3", "C#4"],
     ],
   },
   ekel: {
+    bpm: 90,
     chords: [
-      ["C3", "Db3", "Gb3", "B3"], // Cluster
-      ["C#3", "D3", "G3", "C4"], // Cluster, einen Halbton höher
-      ["C3", "Db3", "F3", "Bb3"], // Cluster-Variante
+      ["G#3", "B3", "D#4"],
+      ["F#3", "A#3", "C#4"],
+      ["E3", "G#3", "B3"],
+      ["F#3", "A#3", "C#4"],
     ],
   },
 };
@@ -319,9 +339,12 @@ function stopChordProgression() {
  * beim ersten. Jeder Akkord wird nach CHORD_DURATION freigegeben; das lange
  * Release des Pads lässt die Akkorde ineinander übergehen.
  */
-function startChordProgression(chords) {
+function startChordProgression(chords, bpm = DEFAULT_EMOTION.bpm) {
   stopChordProgression();
   if (!audioStarted || !chords?.length) return;
+
+  Tone.Transport.bpm.value = bpm;
+  const chordDuration = chordDurationSeconds(bpm);
 
   let index = 0;
   const playNextChord = () => {
@@ -329,9 +352,9 @@ function startChordProgression(chords) {
 
     const chord = chords[index % chords.length];
     index += 1;
-    padPolySynth.triggerAttackRelease(chord, CHORD_DURATION);
+    padPolySynth.triggerAttackRelease(chord, chordDuration);
 
-    chordTimer = setTimeout(playNextChord, CHORD_DURATION * 1000);
+    chordTimer = setTimeout(playNextChord, chordDuration * 1000);
   };
 
   playNextChord();
@@ -352,5 +375,9 @@ export function triggerEmotionAudio(emotion) {
   }
 
   pendingEmotion = null;
-  startChordProgression(emotion.chords ?? DEFAULT_EMOTION.chords);
+  // ?? ist Nullish-Coalescing-Operator
+  startChordProgression(
+    emotion.chords ?? DEFAULT_EMOTION.chords,
+    emotion.bpm ?? DEFAULT_EMOTION.bpm,
+  );
 }
