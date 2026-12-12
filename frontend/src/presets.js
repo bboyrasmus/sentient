@@ -12,10 +12,11 @@
 // damit jede Skala immer sichtbar ist, nicht nur die dominante.
 export const PRESETS = {
   trauer: {
-    colors: ["#D6FFF6", "#3d3d73", "#231b23"],
+    colors: ["#D6FFF6", "#201c2b", "#511618"],
     params: {
-      glow: 28,
-      lightTravel: 30,
+      glow: 35,
+      lightTravel: 40,
+      inset: 40,
     },
   },
   zorn: {
@@ -35,16 +36,16 @@ export const PRESETS = {
     },
   },
   freude: {
-    colors: ["#5dce47", "#c4bd33", "#2f8d80"],
+    colors: ["#60b050", "#c4bd33", "#966bc8"],
     params: {
-      glow: 50,
+      glow: 45,
       lightTravel: 92,
     },
   },
   angst: {
-    colors: ["#A9A8A9", "#4d72c7", "#11286b"],
+    colors: ["#A9A8A9", "#3c5a9f", "#0e1d49"],
     params: {
-      glow: 55,
+      glow: 50,
       shading: 45,
     },
   },
@@ -52,12 +53,10 @@ export const PRESETS = {
     colors: ["#ee8692", "#d72013", "#af0e84"],
     params: {
       glow: 68,
-      form: "ring",
-      formRound: 80,
     },
   },
   neutral: {
-    colors: ["#AFAFAF", "#7f7f7f", "#363636"],
+    colors: ["#AFAFAF", "#e3b9b9", "#363636"],
     params: {},
   },
 };
@@ -95,22 +94,29 @@ export function flattenParams(source, prefix = "", out = {}) {
 // Obergrenze für `speed` aus dem Arousal-Eintrag unten. Die Engine rundet
 // speed intern auf ganze Wellenzyklen: unter ~29 bleibt alles gleich
 // langsam (Default 3 = 1 Zyklus), daher das vergleichsweise hohe Maximum.
-const SPEED_MAX = 55;
+const SPEED_MAX = 50;
 
-// Signatur-Parameter je Skala: Zielwert bei einem Score von 1.
+// Signatur-Parameter als Zeilen: eine Zeile pro gesteuertem Parameter,
+// Zielwert bei einem Score von 1. Dieselbe Skala darf in mehreren Zeilen
+// stehen (z. B. zorn für wobble UND curveDepth) – als Objekt-Key ginge das
+// nicht, der letzte Eintrag würde die früheren still überschreiben.
+// Umgekehrt darf jeder Parameter nur in einer Zeile stehen, sonst
+// überschreibt die spätere Zeile die frühere im Ergebnis-Objekt.
 // `fallback` ist der Engine-Default, falls shaderDefaults den Parameter
 // nicht enthält. Trauer ist invertiert (mehr Trauer = weniger Saturation).
 // Arousal ist keine Emotion, steuert aber wie eine siebte Skala `speed`;
 // blendedColors() iteriert deshalb über die Preset-Schlüssel, nicht hierüber.
-const SIGNATURE_PARAMS = {
-  zorn: { param: "wobble", target: 85, fallback: 42 },
-  trauer: { param: "saturation", target: 40, fallback: 92 },
-  freude: { param: "secondaryMotion", target: 85, fallback: 38 },
-  angst: { param: "chromaSplit", target: 70, fallback: 18 },
-  ekel: { param: "grainAmount", target: 85, fallback: 50 },
-  liebe: { param: "softness", target: 95, fallback: 70 },
-  arousal: { param: "speed", target: SPEED_MAX, fallback: 3 },
-};
+const SIGNATURE_PARAMS = [
+  { scale: "zorn", param: "wobble", target: 85, fallback: 40 },
+  { scale: "trauer", param: "saturation", target: 40, fallback: 92 },
+  { scale: "freude", param: "chromaSplit", target: 60, fallback: 18 },
+  { scale: "angst", param: "secondaryMotion", target: 85, fallback: 38 },
+  { scale: "angst", param: "grainDrift", target: 60, fallback: 20 },
+  { scale: "ekel", param: "grainAmount", target: 85, fallback: 50 },
+  { scale: "ekel", param: "grainDistortion", target: 80, fallback: 20 },
+  { scale: "liebe", param: "softness", target: 95, fallback: 60 },
+  { scale: "arousal", param: "speed", target: SPEED_MAX, fallback: 3 },
+];
 
 /** Score einer Skala auf 0..1 bringen; fehlend/ungültig = 0. */
 function scaleScore(value) {
@@ -174,14 +180,12 @@ export function presetParams(classification, shaderDefaults) {
   // Der Arousal-Eintrag setzt dabei `speed` genauso wie die Emotionen
   // ihre Parameter.
   const signatureParams = {};
-  for (const [scaleKey, { param, target, fallback }] of Object.entries(
-    SIGNATURE_PARAMS,
-  )) {
+  for (const { scale, param, target, fallback } of SIGNATURE_PARAMS) {
     const rested = Number.isFinite(shaderDefaults?.[param])
       ? shaderDefaults[param]
       : fallback;
     signatureParams[param] =
-      rested + scaleScore(classification?.[scaleKey]) * (target - rested);
+      rested + scaleScore(classification?.[scale]) * (target - rested);
   }
   return {
     ...shaderDefaults,
