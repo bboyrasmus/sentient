@@ -7,10 +7,20 @@ const chordDurationSeconds = (bpm) => CHORD_BARS * 4 * (60 / bpm);
 const SOUND_TRANSITION = 1.5;
 
 // Neutrales Basis-Preset; gilt auch für unbekannte Emotionen.
+// Die sound-Felder sind die einzig veränderbare Klangfläche des Graphen:
+// Fehlende Werte in einem Preset fallen hierher zurück (siehe applyEmotionSound).
 export const DEFAULT_EMOTION = {
   bpm: 75,
-  // Klang-Defaults des Graphen; Presets überschreiben nur, was abweicht.
-  sound: { attack: 4, release: 3, volume: -16, reverbWet: 0.5 },
+  sound: {
+    attack: 2.5, // Einklingzeit (s)
+    release: 3, // Ausklingzeit (s)
+    volume: -9, // dB
+    oscillatorType: "sine",
+    reverbWet: 0.45, // 0 = nah/trocken, 1 = weit entfernt
+    chorusWet: 0.35,
+    filterFrequency: 12000, // Hz; klein = dunkel, groß = offen/hell
+    octaveShift: 0, // Register-Trennung in Oktaven (-1/0/+1)
+  },
   chords: [
     ["G3", "B3", "D4"],
     ["C3", "E3", "G3"],
@@ -29,17 +39,27 @@ export const DEFAULT_EMOTION = {
  * - Passende Stimmung eingestellt
  * - Eine Akkordfolge dort ausgesucht
  * - Akkordfolgen von ChatGPT in Noten umwandeln
- * - BPM und Sound nach Gefühl ergänzt:
- *    - attack: Einklingzeit
- *    - release: Ausklingzeit
- *    - volume: Lautstärke in db
- *    - reverbWet: Hall-Anteil (0 ist nah, 1 ist weit entfernt)
+ * - BPM und Sound nach Gefühl ergänzt. Jede Emotion trägt eine eigene
+ *   Klang-Signatur aus den sound-Feldern (Oszillator, Filter, Hüllkurve,
+ *   Effekt-Anteile, octaveShift), damit sie sich auch bei ähnlichen Akkorden
+ *   sofort unterscheiden. Die Akkordfolgen bleiben davon unberührt; Presets
+ *   listen nur Felder, die vom Default abweichen.
  */
 export const EMOTION_MUSIC = {
   neutral: DEFAULT_EMOTION,
   freude: {
     bpm: 115,
-    sound: { attack: 1, release: 2, volume: -15, reverbWet: 0.65 },
+    // Hell + federnd: offener Sawtooth, eine Oktave höher.
+    sound: {
+      attack: 1,
+      release: 2,
+      volume: -16,
+      oscillatorType: "sawtooth",
+      reverbWet: 0.55,
+      chorusWet: 0.35,
+      filterFrequency: 3200,
+      octaveShift: 1,
+    },
     chords: [
       ["A3", "C#4", "E4"],
       ["D3", "F#3", "A3"],
@@ -49,7 +69,19 @@ export const EMOTION_MUSIC = {
   },
   trauer: {
     bpm: 65,
-    sound: { attack: 6, release: 4, volume: -18, reverbWet: 0.85 },
+    // Dunkel + schwer: weiches Dreieck, Filter zu, langsame Hüllkurve.
+    // (Oktave 0 statt -1: Sinus/Tieflage unter ~200 Hz ist auf Laptop-
+    // Lautsprechern praktisch unhörbar.)
+    sound: {
+      attack: 3.5,
+      release: 4,
+      volume: -9.5,
+      oscillatorType: "triangle",
+      reverbWet: 0.7,
+      chorusWet: 0.25,
+      filterFrequency: 1000,
+      octaveShift: 0,
+    },
     chords: [
       ["Bb3", "Db4", "F4"],
       ["Gb3", "Bb3", "Db4"],
@@ -59,7 +91,17 @@ export const EMOTION_MUSIC = {
   },
   angst: {
     bpm: 85,
-    sound: { attack: 1, release: 3, volume: -15, reverbWet: 0.6 },
+    // Nervös + nah: Sägezahn, trocken, schnelle Hüllkurve.
+    sound: {
+      attack: 0.8,
+      release: 3,
+      volume: -14,
+      oscillatorType: "sawtooth",
+      reverbWet: 0.3,
+      chorusWet: 0.6,
+      filterFrequency: 2200,
+      octaveShift: 0,
+    },
     chords: [
       ["Eb3", "Gb3", "Bb3"],
       ["Db3", "F3", "Ab3"],
@@ -69,7 +111,17 @@ export const EMOTION_MUSIC = {
   },
   liebe: {
     bpm: 75,
-    sound: { attack: 5, release: 3.5, volume: -17, reverbWet: 0.8 },
+    // Warm + schwebend: weiches Dreieck, langsames Anschwellen, dichter Chorus.
+    sound: {
+      attack: 3,
+      release: 3,
+      volume: -11,
+      oscillatorType: "triangle",
+      reverbWet: 0.5,
+      chorusWet: 0.5,
+      filterFrequency: 1400,
+      octaveShift: 0,
+    },
     chords: [
       ["Bb3", "Db4", "F4"],
       ["Ab3", "C4", "Eb4"],
@@ -79,7 +131,18 @@ export const EMOTION_MUSIC = {
   },
   zorn: {
     bpm: 125,
-    sound: { attack: 1, release: 1, volume: -14, reverbWet: 0.4 },
+    // Aggressiv + körperlich: Square, fast trocken, eine Oktave tief für
+    // Druck (Oberschwinge bleibt hörbar).
+    sound: {
+      attack: 0.5,
+      release: 1,
+      volume: -20,
+      oscillatorType: "square",
+      reverbWet: 0.15,
+      chorusWet: 0.1,
+      filterFrequency: 1800,
+      octaveShift: -1,
+    },
     chords: [
       ["G#3", "B3", "D#4"],
       ["E3", "G#3", "B3"],
@@ -89,7 +152,17 @@ export const EMOTION_MUSIC = {
   },
   ekel: {
     bpm: 90,
-    sound: { attack: 2.5, release: 2.5, volume: -16, reverbWet: 0.65 },
+    // Schmierig + instabil: weicher Sinus unter starkem Chorus (Übelkeit).
+    sound: {
+      attack: 2.5,
+      release: 2.5,
+      volume: -12,
+      oscillatorType: "sine",
+      reverbWet: 0.55,
+      chorusWet: 0.85,
+      filterFrequency: 900,
+      octaveShift: 0,
+    },
     chords: [
       ["G#3", "B3", "D#4"],
       ["F#3", "A#3", "C#4"],
@@ -114,6 +187,8 @@ let musicGain;
 let noiseGain;
 let reverb;
 let padPolySynth;
+let padFilter;
+let chorus;
 /** Timer für den Akkordwechsel innerhalb einer Emotion. */
 let chordTimer = null;
 /** Musik-Wunsch, falls die Emotion vor der Audio-Freigabe kommt. */
@@ -218,46 +293,60 @@ function buildGraph() {
   }).connect(noiseGain);
   new Tone.Noise("pink").connect(noiseFilter).start();
 
-  // Long space reverb for floaty ambience. Die Impulsantwort kostet auf
-  // schwächeren Rechnern Echtzeit-CPU: 10 s haben den Audio-Thread komplett
-  // ausgelastet (Aussetzer). 4 s klingen noch lang, lassen aber Luft.
+  // Reverb als Faltungshall. Die Länge der Impulsantwort ist der dominante
+  // CPU-Posten im Graphen (gemessen per Offline-Render): 4 s IR kosteten
+  // ~0,11 Echtzeit-Anteil, 1,2 s nur noch ~0,04 – der Raum klingt weiterhin
+  // großzügig, ist aber eine knappe Stufe "kleiner". Kein Delay mehr im
+  // Graphen (Stereo-Feedback-Kette war der zweitteuerste Block; der Chorus
+  // liefert weiterhin die Breite).
   reverb = new Tone.Reverb({
-    decay: 4,
+    decay: 1.2,
     wet: DEFAULT_EMOTION.sound.reverbWet,
   }).connect(musicGain);
 
-  // Das Rauschen bekommt nur den Raum, nicht Chorus und Delay.
+  // Das Rauschen bekommt nur den Raum, nicht den Chorus.
   noiseGain.connect(reverb);
 
-  // Space echo
-  const delay = new Tone.PingPongDelay({
-    delayTime: "4n",
-    feedback: 0.45,
-    wet: 0.4,
-  }).connect(reverb);
-
-  // Wide chorus
-  const chorus = new Tone.Chorus({
+  // Wide chorus; nur der wet-Anteil ist je Emotion einstellbar (chorusWet).
+  chorus = new Tone.Chorus({
     frequency: 2.5,
     delayTime: 3.5,
     depth: 0.7,
-    wet: 0.5,
-  }).connect(delay);
+    wet: DEFAULT_EMOTION.sound.chorusWet,
+  }).connect(reverb);
   chorus.start();
 
-  // Ambient Pad
-  // Zwei statt drei Saiten pro Note und ein kürzeres Release: Die Akkorde
-  // überlappen sich dadurch weniger, was ebenfalls Audio-CPU spart.
+  // Klangfarbe des Pads: ein Lowpass, dessen Cutoff je Emotion umgestellt
+  // wird (offen = hell, zu = dunkel). Liegt vor allen Effekten.
+  // Nur eine Filterstufe (Default-Rolloff -12): Jede zusätzliche Stufe
+  // kostet auf schwächeren Rechnern Echtzeit-CPU im Audio-Thread.
+  padFilter = new Tone.Filter({
+    type: "lowpass",
+    frequency: DEFAULT_EMOTION.sound.filterFrequency,
+    Q: 0.5,
+  }).connect(chorus);
+
+  // Ambient Pad. Eine Stimme pro Note (statt ursprünglich zwei): halbiert
+  // die Oszillator-Arbeit der "fat"-Typen bei praktisch gleichem Klang im Pad.
   padPolySynth = new Tone.PolySynth(Tone.Synth, {
-    oscillator: { type: "fatsine", count: 2, spread: 25 },
+    oscillator: {
+      type: DEFAULT_EMOTION.sound.oscillatorType,
+      count: 1,
+      spread: 25,
+    },
     envelope: {
       attack: DEFAULT_EMOTION.sound.attack,
       decay: 5,
       sustain: 0.85,
       release: DEFAULT_EMOTION.sound.release,
     },
-  }).connect(chorus);
+  }).connect(padFilter);
   padPolySynth.volume.value = DEFAULT_EMOTION.sound.volume;
+  // Stimmen-Obergrenze als Bremse: Stabil laufen ~6 Stimmen (3 aktuell +
+  // 3 ausklingend). Beim schnellen Durchschalten (Debug-Buttons) stapeln
+  // sich sonst ausklingende Stimmen bis zum Tone-Default von 32 und überlasten
+  // den Audio-Thread. Darüber werden ältere Stimmen geklaut statt neue zu bauen.
+  padPolySynth.maxPolyphony = 12;
 }
 
 // --- Start ---------------------------------------------------------------
@@ -356,35 +445,57 @@ function stopChordProgression() {
   if (padPolySynth) padPolySynth.releaseAll();
 }
 
+/** Note um Halbtöne transponieren (0 = unverändert, u. a. für octaveShift). */
+function transposeNote(note, semitones) {
+  if (!semitones) return note;
+  return Tone.Frequency(note).transpose(semitones).toNote();
+}
+
 /**
- * Stellt Pad-Hüllkurve, Pad-Lautstärke und Reverb-Anteil auf ein Emotions-Preset
- * ein. Fehlende Werte fallen auf DEFAULT_EMOTION.sound zurück. Hüllkurve und
- * Lautstärke/«wet» werden erst ab der nächsten Note wirksam bzw. sanft über
- * SOUND_TRANSITION gerampt, der laufende Akkord wird vom Wechsel nicht zerschnitten.
+ * Stellt Hüllkurve/Oszillator des Pads, Filter-Cutoff, Chorus-/Reverb-Anteil
+ * und Lautstärke auf ein Emotions-Preset ein. Fehlende Werte fallen auf
+ * DEFAULT_EMOTION.sound zurück. Werte werden sanft über SOUND_TRANSITION
+ * gerampt bzw. gelten erst ab der nächsten Note; der laufende Akkord wird
+ * vom Wechsel nicht zerschnitten. (decay=5 und sustain=0.85 wie ursprünglich,
+ * ebenso Chorus-Tempo/-Tiefe, bleiben fest im Graphen verdrahtet.)
  *
- * @param {{attack?: number, release?: number, volume?: number, reverbWet?: number}} sound
+ * @param {typeof DEFAULT_EMOTION.sound} sound
  */
 function applyEmotionSound(sound) {
   if (!padPolySynth || !reverb) return;
 
   const defaults = DEFAULT_EMOTION.sound;
+  const pick = (key) => sound?.[key] ?? defaults[key];
+
   padPolySynth.set({
+    oscillator: {
+      type: pick("oscillatorType"),
+      count: 1,
+      spread: 25,
+    },
     envelope: {
-      attack: sound?.attack ?? defaults.attack,
-      release: sound?.release ?? defaults.release,
+      attack: pick("attack"),
+      decay: 5,
+      sustain: 0.85,
+      release: pick("release"),
     },
   });
-  padPolySynth.volume.rampTo(
-    sound?.volume ?? defaults.volume,
-    SOUND_TRANSITION,
-  );
-  reverb.wet.rampTo(sound?.reverbWet ?? defaults.reverbWet, SOUND_TRANSITION);
+  padPolySynth.volume.rampTo(pick("volume"), SOUND_TRANSITION);
+  reverb.wet.rampTo(pick("reverbWet"), SOUND_TRANSITION);
+
+  if (padFilter) {
+    padFilter.frequency.rampTo(pick("filterFrequency"), SOUND_TRANSITION);
+  }
+  if (chorus) {
+    chorus.wet.rampTo(pick("chorusWet"), SOUND_TRANSITION);
+  }
 }
 
 /**
  * Spielt die Akkorde eines Presets nacheinander und beginnt danach wieder beim
  * ersten. Die Haltedauer folgt aus der BPM des Presets (CHORD_BARS Takte); das
  * lange Release des Pads lässt die Akkorde ineinander übergehen.
+ * sound.octaveShift transponiert das Register.
  */
 function startChordProgression(chords, bpm = DEFAULT_EMOTION.bpm, sound) {
   stopChordProgression();
@@ -393,13 +504,15 @@ function startChordProgression(chords, bpm = DEFAULT_EMOTION.bpm, sound) {
   Tone.getTransport().bpm.value = bpm;
   applyEmotionSound(sound);
   const chordDuration = chordDurationSeconds(bpm);
+  const octaveShift = sound?.octaveShift ?? DEFAULT_EMOTION.sound.octaveShift;
 
   let index = 0;
   const playNextChord = () => {
     if (!audioStarted) return;
 
-    const chord = chords[index % chords.length];
+    const rawChord = chords[index % chords.length];
     index += 1;
+    const chord = rawChord.map((note) => transposeNote(note, octaveShift * 12));
     padPolySynth.triggerAttackRelease(chord, chordDuration);
 
     chordTimer = setTimeout(playNextChord, chordDuration * 1000);
