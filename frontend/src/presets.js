@@ -1,15 +1,8 @@
-// --- Shader-Presets je Emotion ---------------------------------------------
-//
-// colors: [color1, color2, color3] als Hex für die Palette
-// params: Shader-Parameter, die nur zur dominanten Emotion gehören
-//         (z. B. glow, curveDepth), auch verschachtelt
-//         ({ lens: { spread: 0.4 } }). Was hier nicht steht, behält den
-//         Startwert aus shader.js.
-//
-// Die Signatur-Parameter (wobble, saturation, secondaryMotion,
-// chromaSplit, grainAmount, softness) werden bewusst NICHT hier gesetzt:
-// sie werden in presetParams() direkt aus den Gefühlsskalen berechnet,
-// damit jede Skala immer sichtbar ist, nicht nur die dominante.
+/**
+ * @module Shader-Presets je Emotion.
+ * `colors`: Palette als Hex; `params`: nur dominante Emotion (auch verschachtelt), Rest = Engine-Startwert.
+ * Signatur-Parameter werden nicht hier gesetzt, sondern in `presetParams` aus jeder Skala berechnet.
+ */
 export const PRESETS = {
   trauer: {
     colors: ["#D6FFF6", "#201c2b", "#511618"],
@@ -61,10 +54,13 @@ export const PRESETS = {
   },
 };
 
-/** Emotion, deren Preset greift, wenn /api/classify etwas Unbekanntes liefert. */
+/** Fallback für unbekannte Emotionen. */
 export const FALLBACK_EMOTION = "neutral";
 
-/** "#RRGGBB" -> [r, g, b] in 0..1; die Engine-Palette kennt kein Alpha. */
+/**
+ * @param {string} hex `#RRGGBB`
+ * @returns {[number, number, number]} RGB in 0..1
+ */
 function hexToRgb(hex) {
   const value = Number.parseInt(hex.slice(1), 16);
   return [
@@ -75,9 +71,11 @@ function hexToRgb(hex) {
 }
 
 /**
- * Verschachtelte Objekte in Punkt-Pfade auflösen, weil setParams() so schreibt:
- * { lens: { spread: 0.4 } } -> { "lens.spread": 0.4 }.
- * Arrays bleiben ganz (customColors, masks).
+ * Verschachtelte Objekte in Punkt-Pfade auflösen (`{lens:{spread:0.4}}` → `{"lens.spread":0.4}`); Arrays bleiben ganz.
+ * @param {Object} source
+ * @param {string} [prefix]
+ * @param {Object} [out]
+ * @returns {Object}
  */
 export function flattenParams(source, prefix = "", out = {}) {
   for (const [key, value] of Object.entries(source)) {
@@ -91,21 +89,11 @@ export function flattenParams(source, prefix = "", out = {}) {
   return out;
 }
 
-// Obergrenze für `speed` aus dem Arousal-Eintrag unten. Die Engine rundet
-// speed intern auf ganze Wellenzyklen: unter ~29 bleibt alles gleich
-// langsam (Default 3 = 1 Zyklus), daher das vergleichsweise hohe Maximum.
+// Hoch, weil die Engine `speed` auf ganze Wellenzyklen rundet.
 const SPEED_MAX = 50;
 
-// Signatur-Parameter als Zeilen: eine Zeile pro gesteuertem Parameter,
-// Zielwert bei einem Score von 1. Dieselbe Skala darf in mehreren Zeilen
-// stehen (z. B. zorn für wobble UND curveDepth) – als Objekt-Key ginge das
-// nicht, der letzte Eintrag würde die früheren still überschreiben.
-// Umgekehrt darf jeder Parameter nur in einer Zeile stehen, sonst
-// überschreibt die spätere Zeile die frühere im Ergebnis-Objekt.
-// `fallback` ist der Engine-Default, falls shaderDefaults den Parameter
-// nicht enthält. Trauer ist invertiert (mehr Trauer = weniger Saturation).
-// Arousal ist keine Emotion, steuert aber wie eine siebte Skala `speed`;
-// blendedColors() iteriert deshalb über die Preset-Schlüssel, nicht hierüber.
+// Eine Zeile je Parameter: Zielwert bei Score 1, `fallback` = Engine-Default ohne shaderDefaults-Eintrag.
+// Trauer invertiert (mehr Trauer = weniger Saturation); Arousal steuert `speed` wie eine siebte Skala.
 const SIGNATURE_PARAMS = [
   { scale: "zorn", param: "wobble", target: 85, fallback: 40 },
   { scale: "trauer", param: "saturation", target: 40, fallback: 92 },
@@ -118,27 +106,21 @@ const SIGNATURE_PARAMS = [
   { scale: "arousal", param: "speed", target: SPEED_MAX, fallback: 3 },
 ];
 
-/** Score einer Skala auf 0..1 bringen; fehlend/ungültig = 0. */
+/**
+ * @param {*} value
+ * @returns {number} auf 0..1 geklemmt; fehlend/ungültig = 0
+ */
 function scaleScore(value) {
   return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
 }
 
-// Schärfung der Farb-Mischung: Die Presets sind für Score 1 getunt (siehe
-// Debug-Modus), echte Scores liegen aber meist bei 0.3–0.5. Ohne Korrektur
-// wäre die Farbe dann überwiegend die helle Neutral-Palette.
-// COLOR_WEIGHT_EXPONENT: Gewichte werden aus Score^2 gebildet, sodass die
-// dominante Emotion den Farbton bestimmt und schwächere nur abtönen.
-// COLOR_INTENSITY_EXPONENT: Der maximale Score wird per pow()<1 angehoben
-// (0.4 -> ~0.66), sodass weniger Neutral eingemischt wird.
+// Presets sind für Score 1 getunt; Exponenten schärfen die Mischung für typische Scores < 1.
 const COLOR_WEIGHT_EXPONENT = 2;
 const COLOR_INTENSITY_EXPONENT = 0.45;
 
 /**
- * Palette aus allen Gefühlsskalen mischen: gewichtetes Mittel der
- * Preset-Farben (Gewicht = Score^N/Score^N-Summe), von der neutralen
- * Palette aus um die (per pow() angehobene) Intensität in diese Mischung
- * geschoben. Ohne Scores bleibt es bei der neutralen Palette.
- *
+ * Gewichtetes Mittel aller Preset-Farben, von neutral aus um die angehobene Intensität verschoben.
+ * @param {import("./classification.js").Classification|null} classification
  * @returns {[number[], number[], number[]]} drei RGB-Farben in 0..1
  */
 function blendedColors(classification) {
@@ -171,29 +153,15 @@ function blendedColors(classification) {
 }
 
 /**
- * Aus der Klassifikation die Werte für setParams() bauen. Die Palette
- * wird aus allen Gefühlsskalen gemischt (blendedColors), die übrigen
- * Preset-Parameter kommen von der dominanten Emotion.
- *
- * Erst kommen die Startwerte des Shaders, dann das Preset: so bleibt kein Wert
- * des vorherigen Durchlaufs hängen (sonst würde z. B. das `glow` von "zorn"
- * beim nächsten Abschicken mit "liebe" weiterlaufen). Die
- * Signatur-Parameter (inkl. `speed` aus dem Arousal) werden zuletzt
- * gesetzt, nie aus einem Preset.
- *
- * @param {Object|null} classification inkl. `dominant`, Skalen-Scores und `arousal`
- * @param {Object} shaderDefaults flache Startwerte ("lens.spread" -> 0.97)
+ * Werte für `setParams` bauen: Defaults → Preset der dominanten Emotion → Signatur-Parameter → gemischte Palette.
+ * @param {import("./classification.js").Classification|null} classification
+ * @param {Object} shaderDefaults flache Startwerte (`"lens.spread" -> 0.97`)
+ * @returns {Object}
  */
 export function presetParams(classification, shaderDefaults) {
-  // Das Backend liefert die dominante Emotion großgeschrieben ("Freude");
-  // die Preset-Schlüssel sind lowercase.
   const emotion = classification?.dominant;
   const key = typeof emotion === "string" ? emotion.trim().toLowerCase() : "";
   const preset = PRESETS[key] ?? PRESETS[FALLBACK_EMOTION];
-  // Jede Skala steuert ihren Signatur-Parameter direkt (Ruhewert aus den
-  // Shader-Defaults -> Zielwert bei Score 1), unabhängig vom Preset.
-  // Der Arousal-Eintrag setzt dabei `speed` genauso wie die Emotionen
-  // ihre Parameter.
   const signatureParams = {};
   for (const { scale, param, target, fallback } of SIGNATURE_PARAMS) {
     const rested = Number.isFinite(shaderDefaults?.[param])
@@ -206,8 +174,6 @@ export function presetParams(classification, shaderDefaults) {
     ...shaderDefaults,
     ...flattenParams(preset.params),
     ...signatureParams,
-    // Palette aus allen Skalen gemischt; die vierte Ecke der
-    // Engine-Palette bleibt immer neutral.
     customColors: [...blendedColors(classification), [0.5, 0.5, 0.5]],
   };
 }

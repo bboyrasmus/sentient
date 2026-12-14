@@ -4,7 +4,7 @@ Interaktiver, audiovisueller Erfahrungsraum aus dem Modul **Creative
 Technologies**: Nutzer:innen schreiben einen freien Gedanken in ein Eingabefeld
 („Was ist da in dir?"). Ein Sprachmodell klassifiziert den Text auf sechs
 Emotionsskalen plus Erregung (_Arousal_), und das Frontend übersetzt das
-Ergebnis in einen WebGL-Shader, generative Musik und einen ein-sätzigen,
+Ergebnis in einen WebGL-Shader, generative Musik und einen einsätzigen,
 poetischen Antworttext der KI.
 
 > [!WARNING]
@@ -45,21 +45,24 @@ zusätzlich ein **Arousal**-Wert (0–1, Stärke der Erregung) und die
 | Arousal | `speed` (keine Emotion, wirkt wie eine 7. Skala)           |
 
 Die **Farbpalette** wird aus allen Skalen gemischt (gewichtetes Mittel der
-Emotions-Presets nach Score, von neutral aus um die Intensität verschoben);
-die übrigen Parameter (z. B. `glow`) kommen aus dem Preset der dominanten
-Emotion. Die **Musik** (Tempo, Akkordfolge, Klangcharakter je Emotion) läuft
-passend zur dominanten Emotion (`frontend/src/audio.js`, Tone.js-Pads mit
-Chorus, Delay und Hall über einem leisen Grundrauschen).
+Emotions-Presets nach Score², von neutral aus um die Intensität –
+max. Score^0,45 – verschoben); die übrigen Parameter (z. B. `glow`) kommen
+aus dem Preset der dominanten Emotion. Die **Musik** läuft passend zur
+dominanten Emotion (`frontend/src/audio.js`, Tone.js-Pads mit Chorus und
+Hall über einem leisen Grundrauschen): Akkordfolge und Klang-Signatur je
+Emotion, das Preset-Tempo wird durch Arousal um ±10 BPM verschoben.
 
 ## Features
 
-- **Emotionsklassifikation per LLM** – das Backend baut einen Prompt, der
-  strikt JSON mit Scores, dominanter Emotion und Antwortsatz zurückfordert.
+- **Emotionsklassifikation per LLM** – das Backend sendet Systemanweisung und
+  bereinigten Usertext getrennt an die KI-API und fordert strikt JSON mit
+  Scores, dominanter Emotion und Antwortsatz zurück.
 - **WebGL2-Shader** („Prism Flow") – Raymarched Wellenfläche mit Grain, Lens
   und Masken; wird erst beim ersten Absenden erzeugt (kein GPU-/Kontext-
   Overhead vorher).
-- **Generative Musik** – je Emotion eigenes Tempo und eigene Akkordfolgen;
-  ein Lautstärke-Regler steuert Musik, Button-Sounds und Video gemeinsam
+- **Generative Musik** – je Emotion eigenes Tempo (durch Arousal um ±10 BPM
+  verschoben), eigene Akkordfolgen und Klang-Signatur; ein
+  Lautstärke-Regler steuert Musik, Button-Sounds und Video gemeinsam
   (Einstellung wird im `localStorage` gespeichert).
 - **VHS-Effekt** – die gesamte UI läuft durch einen VHS-Look (Korn,
   Scanlines, Jitter; bei Tastendruck ein kurzer „Punch"). Braucht das
@@ -73,13 +76,13 @@ Chorus, Delay und Hall über einem leisen Grundrauschen).
 
 ## Tech-Stack
 
-| Bereich  | Technik                                                                                                                               |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Frontend | Vanilla JS (ES-Module, kein Framework) + Vite 8, GSAP (Animationen), Tone.js (Musik), Howler + `button-sounds` (Button-Sounds)        |
-| Shader   | WebGL2-Engine „Wayglim Prism Flow" (inkl. Paper-Shaders-GLSL), VHS-Effekt via HTML-in-Canvas                                          |
-| Backend  | Python ≥ 3.14, FastAPI (via `uv`), `python-dotenv`, `requests` – eine Datei (`backend/main.py`)                                       |
-| KI-API   | Externe Responses-API über die Umgebungsvariable `OPENCODE_URL`; Modell (`gpt-6-luna`) und Session-Header sind im Backend hartcodiert |
-| Bericht  | Typst (lokaler Arbeitsordner `typst/`, nicht Teil des Repos – Details dort in `typst/README.md`)                                      |
+| Bereich  | Technik                                                                                                                                            |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Frontend | Vanilla JS (ES-Module, kein Framework) + Vite 8, GSAP (Animationen), Tone.js (Musik), Howler + `button-sounds` (Button-Sounds)                     |
+| Shader   | WebGL2-Engine „Wayglim Prism Flow" (inkl. Paper-Shaders-GLSL), VHS-Effekt via HTML-in-Canvas                                                       |
+| Backend  | Python ≥ 3.14, FastAPI[standard] (via `uv`), `python-dotenv`, `requests` (Dependencies: `backend/pyproject.toml`) – eine Datei (`backend/main.py`) |
+| KI-API   | Externe Responses-API über die Umgebungsvariable `OPENCODE_URL`; Modell (`gpt-6-luna`) und Session-Header sind im Backend hartcodiert              |
+| Bericht  | Typst (lokaler Arbeitsordner `typst/`, nicht Teil des Repos – Details dort in `typst/README.md`)                                                   |
 
 ## Voraussetzungen
 
@@ -177,6 +180,8 @@ aus dem Ordner `backend/` starten, weil der StaticFiles-Pfad relativ
 }
 ```
 
+- `message`: 1–2000 Zeichen; Steuerzeichen (außer `\n`/`\t`) werden entfernt
+  und Leerraum getrimmt – nur Leerzeichen → `422`.
 - Alle Scores (`zorn`, `trauer`, `liebe`, `angst`, `freude`, `ekel`,
   `arousal`) sind Zahlen zwischen 0 und 1.
 - `dominant` ist eine der Emotionen oder `neutral`, wenn keine dominiert.
@@ -206,7 +211,7 @@ aus dem Ordner `backend/` starten, weil der StaticFiles-Pfad relativ
 │       ├── presets.js           # Emotions-Presets + Skala->Parameter-Mapping
 │       ├── shader.js            # WebGL2-Shader-Engine (Wayglim-Export)
 │       ├── shader-controller.js # Shader-Lebenszyklus (faul beim 1. Abschicken)
-│       ├── audio.js             # Tone.js-Graph, Emotionsmusik, Grundrauschen
+│       ├── audio.js             # Tone.js-Graph, Emotionsmusik (Signaturen, Arousal→BPM), Grundrauschen
 │       ├── intro.js             # Warnung -> Video -> Eingabe
 │       ├── vhs-effect.js / vhs.ts # VHS-Look über HTML-in-Canvas
 │       ├── animation.js         # Narration, Formular-Exit, Ladeanimation (GSAP)

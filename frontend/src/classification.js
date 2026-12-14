@@ -1,10 +1,7 @@
 import { resultReadout } from "./dom.js";
 
-// --- API -------------------------------------------------------------------
 /**
- * Vollständige Antwort von /api/classify. Sie wird komplett empfangen und
- * zurückgegeben – inklusive "antwort". Nur die Anzeige (showResult) lässt
- * das Antwortfeld bewusst aus.
+ * Vollständige Antwort von `/api/classify`; `antwort` wird von `showResult` nicht angezeigt.
  *
  * @typedef {Object} Classification
  * @property {number} ekel
@@ -20,7 +17,7 @@ import { resultReadout } from "./dom.js";
 
 /**
  * @param {string} message
- * @returns {Promise<Classification|null>}
+ * @returns {Promise<Classification|null>} null bei Fehler
  */
 export async function getClassification(message) {
   try {
@@ -35,8 +32,6 @@ export async function getClassification(message) {
       throw new Error(error.detail);
     }
 
-    // Unverändert zurückgeben, damit "antwort" im Frontend ankommt und dort
-    // bei Bedarf genutzt werden kann. Angezeigt wird es nicht.
     return await response.json();
   } catch (error) {
     console.error(error);
@@ -44,13 +39,7 @@ export async function getClassification(message) {
   }
 }
 
-// --- Anzeige der Klassifikation --------------------------------------------
-// Empfangen wird die komplette Response (siehe Classification), angezeigt
-// werden hier aber nur:
-// - 7 Scores von 0 bis 1,
-// - die dominante Emotion als String.
-// "antwort" bleibt bewusst außen vor: showResult() greift nur auf die
-// Schlüssel unten und "dominant" zu.
+/** Angezeigte Scores (0–1); `antwort` bleibt außen vor. */
 const RESULT_KEYS = [
   "ekel",
   "freude",

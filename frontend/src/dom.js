@@ -1,8 +1,4 @@
-// --- DOM-Elemente ----------------------------------------------------------
-// Alle Referenzen zur Seite an einem Ort. Die Elemente werden abgefragt,
-// sobald dieses Modul geladen wird – das Skript im HTML steht am Ende des
-// Body und läuft als Modul (deferred), der DOM ist dann vollständig da.
-
+/** @module DOM-Referenzen und Debug-Query-Parameter. Das Skript läuft als Modul am Ende des Body, der DOM ist beim Laden vollständig. */
 export const page = document.querySelector("#page");
 export const source = document.querySelector("#vhs-source");
 export const output = document.querySelector("#vhs-output");
@@ -21,9 +17,7 @@ export const logo = document.querySelector(".logo");
 export const warning = document.querySelector("#warning");
 export const warningButton = warning?.querySelector("button");
 
-// Debug-Modus: `?debug` bzw. `?debug=zorn` (siehe debug.js). Wird schon in
-// main.js gebraucht, damit im Debug nur die Emotionsmusik statt des
-// Grundrauschens läuft.
+/** Debug-Modus aus `?debug` bzw. `?debug=zorn`. */
 const query = new URLSearchParams(location.search);
 export const DEBUG = query.has("debug");
 export const DEBUG_EMOTION = query.get("debug") || null;

@@ -3,12 +3,9 @@ import { form, loading, narration } from "./dom.js";
 import { EASE, FADE, NARRATION_FADE } from "./constants.js";
 
 /**
- * Blendet einen Text mittig ein, hält ihn für `holdSeconds` sichtbar und
- * blendet ihn wieder aus.
- *
  * @param {string} text
- * @param {number} holdSeconds feste Haltezeit in Sekunden
- * @returns {Promise} löst auf, wenn der Text vollständig ausgefadet ist
+ * @param {number} holdSeconds Haltezeit in Sekunden
+ * @returns {Promise<void>} löst nach dem Ausfaden auf
  */
 export function showNarration(text, holdSeconds) {
   if (!narration || typeof text !== "string" || !text.trim()) {
@@ -26,25 +23,20 @@ export function showNarration(text, holdSeconds) {
     });
 }
 
-/** Zoomt das Eingabefeld raus und nimmt es aus dem Layout. */
+/** @returns {import("gsap").gsap.core.Timeline} */
 export function fadeOutForm() {
   return gsap
     .timeline({ defaults: { ease: EASE } })
     .to(form, {
       opacity: 0,
       scale: 2,
-      pointerEvents: "none", // während des Fades nicht mehr klickbar
+      pointerEvents: "none",
       duration: FADE,
     })
     .set(form, { display: "none" });
 }
 
-// --- Ladeanimation ---------------------------------------------------------
-// Drei Punkte, die während der API-Anfrage von links nach rechts aufblinken.
-// GSAP statt CSS-Keyframes, damit jedes Style-Update als Änderung im
-// abgegriffenen Inhalt ankommt und vom VHS-Effekt mitgenommen wird.
-// Die Timeline entsteht faul beim ersten Einblenden (statt beim Laden),
-// läuft danach pausiert weiter und wird nur noch gestartet/angehalten.
+// GSAP statt CSS-Keyframes, damit die Punkte im VHS-Abgriff ankommen. Timeline wird faul erstellt.
 let loadingTimeline = null;
 
 function getLoadingTimeline() {

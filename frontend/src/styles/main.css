@@ -4,8 +4,7 @@
   --white_light: #dbf5c766;
   --orange: #c45408;
   --green: #477459;
-  /* Cursor-Bilder liegen bereits in Zielgröße (32x32) in public/. CSS kann
-     Cursor-Bilder nicht skalieren – die Dateigröße bestimmt die Darstellung. */
+  /* Cursor-Bilder werden nicht skaliert; Dateigröße = Darstellungsgröße. */
   --cursor-arrow: url("/cursor.png");
   --cursor-hand: url("/cursor-pointer.png");
 }
@@ -13,7 +12,7 @@
 * {
   margin: 0px;
   box-sizing: border-box;
-  /* Hotspot = Pfeilspitze, damit Klicks genau dort landen. */
+  /* Hotspot = Pfeilspitze. */
   cursor:
     var(--cursor-arrow) 5 0,
     auto;
@@ -42,8 +41,6 @@ body {
   position: absolute;
   top: -24px;
   left: 16px;
-  /* Über dem Eingabe-Formular (.main, z-index: 1, deckt den ganzen Screen
-     ab) – sonst frisst das Formular die Klicks auf das Logo. */
   z-index: 2;
   display: block;
   height: 150px;
@@ -58,15 +55,11 @@ body {
   position: relative;
   width: 100%;
   height: 100%;
-  /* Kein eigener Hintergrund: der liegt in #page::before, damit er sich
-     ausblenden lässt, ohne die UI darüber mitzunehmen. GSAP tweened beim
-     Abschicken diese Variable (siehe flow.js) – deshalb hier kein transition,
-     das würde jedem Frame des Tweens hinterherlaufen. */
+  /* Hintergrund liegt in #page::before; kein transition, GSAP tweened die Variable. */
   --page-bg-opacity: 1;
 }
 
-/* Der Seitenhintergrund. Blendet aus, wenn der Shader übernimmt – die
-   Opazität kommt aus der Variable, die GSAP beim Abschicken auf 0 tweened. */
+/* Seitenhintergrund; Opazität via --page-bg-opacity. */
 #page::before {
   content: "";
   position: absolute;
@@ -93,8 +86,6 @@ body {
   pointer-events: none;
 }
 
-/* Video überspringen. Liegt in #page und wird deshalb wie das Video durch
-   den VHS-Effekt (samt niedrigerer Capture-Auflösung) verarbeitet. */
 #skip {
   display: none;
   position: absolute;
@@ -115,12 +106,11 @@ body {
     pointer;
 }
 
-/* Lautstärke oben rechts */
 #volume {
   position: absolute;
   top: 16px;
   right: 16px;
-  z-index: 2; /* über der Shader-Ebene */
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -180,15 +170,12 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Ergebnis der Klassifizierung: oben rechts, unter dem Lautstärkeregler.
-   Taucht erst auf, wenn das Formular ausgefadet ist – das Einblenden macht die
-   GSAP-Timeline in flow.js, hier steht nur der Zustand davor. */
 #result {
   position: absolute;
   top: 52px;
   right: 16px;
-  z-index: 1; /* über der Shader-Ebene */
-  display: grid; /* Zeilen gleich breit -> Werte stehen untereinander */
+  z-index: 1;
+  display: grid;
   row-gap: 2px;
   font-size: small;
   letter-spacing: 0.08em;
@@ -212,20 +199,16 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Dominante Emotion: ein String statt eines Scores, daher hervorgehoben. */
 .result-dominant .result-key,
 .result-dominant .result-value {
   opacity: 1;
   font-weight: 600;
 }
 
-/* Kurztexte zwischen Eingabe und Shader ("antwort" und die Ankündigung).
-   Liegt in #page und läuft damit durch den VHS-Abgriff. Ein- und Ausblenden
-   übernimmt GSAP (showNarration in animation.js), hier steht nur der Grundzustand. */
 #narration {
   position: absolute;
   inset: 0;
-  z-index: 1; /* über dem Seitenhintergrund, unter dem VHS-Effekt */
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -241,9 +224,7 @@ body {
   pointer-events: none;
 }
 
-/* Ladeanimation nach dem Abschicken: drei Punkte, die von links nach rechts
-   aufblinken. Die Animation selbst macht GSAP (animation.js), damit die Updates
-   zuverlässig im VHS-Abgriff ankommen. */
+/* Animation via GSAP, damit die Updates im VHS-Abgriff ankommen. */
 #loading {
   position: absolute;
   inset: 0;
@@ -264,19 +245,12 @@ body {
   border-radius: 50%;
   background: currentColor;
   box-shadow: 0 0 0.3em currentColor;
-  /* Startzustand; GSAP übernimmt danach das Aufblinken. */
   opacity: 0.15;
 }
 
-/* Einstieg: mittig im Bildschirm und *über* dem Seitenhintergrund. #page::before
-   ist positioniert (z-index: 0), deshalb braucht die Warnung als statisches
-   Element sonst kein eigenes z-index – ohne `position` läge sie unter dem
-   Hintergrund und im VHS-Capture unsichtbar darunter. */
 #warning {
   position: absolute;
-  /* Zentrierung ohne `transform`: GSAP schreibt beim Rauszoomen `scale` in
-     dasselbe Style-Attribut und würde ein CSS-translate überschreiben.
-     `inset: 0` + `margin: auto` zentriert genauso, lässt transform aber frei. */
+  /* Zentrierung ohne transform: GSAP schreibt `scale` ins Style-Attribut. */
   inset: 0;
   margin: auto;
   z-index: 2;
@@ -335,7 +309,6 @@ body {
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  /* gap: 20px; */
   width: 100%;
   height: 100%;
   padding: 170px 16px 34px;
@@ -352,10 +325,7 @@ body {
   resize: none;
   padding-left: 16px;
   margin-bottom: 16px;
-  /* Dicker Block-Cursor statt dünnem Strich (Chrome/Edge 144+);
-     Firefox/Safari zeigen den dünnen Standard-Cursor. */
   caret-shape: block;
-  /* Scrollbar ausblenden, Scrollen per Mausrad/Tastatur bleibt möglich. */
   scrollbar-width: none;
 }
 
@@ -363,7 +333,6 @@ body {
   display: none;
 }
 
-/* Browser-Fokusrahmen ausblenden; der blinkende Block-Cursor zeigt den Fokus. */
 #input:focus,
 #input:focus-visible {
   outline: none;
@@ -375,7 +344,6 @@ body {
   color: var(--white_light);
   font-size: 72px;
   line-height: 1;
-  /* Zusätzlich zum Formular-Gap: mehr Luft zwischen Label und Eingabe. */
   margin-bottom: 10px;
 }
 
@@ -414,12 +382,7 @@ body {
   pointer-events: none; /* Klicks gehen an Input/Form darunter */
 }
 
-/* Shader-Ebene. Container (kein Canvas mehr): der Shader legt seinen eigenen
-   Canvas hinein und füllt ihn randlos aus. Sie liegt als eigene Fläche *unter*
-   #page – deren Hintergrund (#page::before) blendet beim Abschicken aus, sodass
-   der Shader durchscheint. Der VHS-Effekt bekommt den Canvas als
-   Backdrop-Textur gereicht und bleibt damit die oberste Ebene, ohne dass der
-   Shader im abgegriffenen Inhalt liegt. */
+/* Shader-Ebene unter #page; Canvas wird vom Shader eingefügt und als VHS-Backdrop genutzt. */
 #c {
   position: fixed;
   inset: 0;
@@ -431,8 +394,7 @@ body {
   overflow: hidden; /* der Shader-Canvas darf überstehen, nicht scrollen */
 }
 
-/* Debug-Leiste (?debug). Liegt direkt in <body> statt in #page, damit sie nicht
-   durch den VHS-Abgriff läuft und immer klickbar bleibt. */
+/* Debug-Leiste (?debug), außerhalb von #page/VHS-Abgriff. */
 #shader-debug {
   position: fixed;
   z-index: 2; /* über #vhs-output (z-index 1) */

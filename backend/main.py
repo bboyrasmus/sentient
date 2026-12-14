@@ -1,3 +1,5 @@
+"""Klassifiziert Eingaben per externer KI-API und serviert das gebaute Frontend."""
+
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -8,8 +10,7 @@ import os
 
 MAX_MESSAGE_LENGTH = 2000
 
-# Systemanweisung: wird getrennt vom Usertext übergeben (siehe unten), damit
-# Userinput sie nicht als Teil eines gemeinsamen Prompt-Strings umschreiben kann.
+# Getrennt vom Usertext übergeben, damit Eingaben sie nicht überschreiben können.
 SYSTEM_PROMPT = """
 Du bist ein Experte darin menschliche Emotionen in Texten zu klassifizieren. Dir wird ein Text vorgelegt und du klassifizierst den Text auf den Skalen Zorn, Trauer, Liebe, Angst, Freude und Ekel. Zusätzlich legst du einen Arousal Score fest, der angibt, wie stark emotional erregt der Text zu sein scheint. Jede Emotion bekommt einen Wert von 0 bis 1. Gibt es keine Hinweise auf eine Emotion, bedeutet das ein Score von 0. Bewerte nur die Emotionen, die auf den Autor des Textes zurückzuführen sind. Bestimme ebenso die dominierende Emotion im Text. Sie ist als String eine der Emotionen zorn, trauer, liebe, angst, freude, ekel oder neutral. Dominiert keine Emotion, wähle Neutral.
 Zusätzlich sollst du einen kurzen Satz liefern, der einfühlsam ist und auf den Text als Antwort dient. Der Antwortsatz soll aus Sicht einer allwissenden künstlichen Intelligenz geschrieben sein, welche das Unterbewusstsein des Autors kennt. Er soll poetisch klingen. Halte den Antwortsatz sehr kurz. Maximal ein Satz.
@@ -18,13 +19,18 @@ Antworte NUR im JSON Format, sonst nichts. Die Parameter im JSON Format sind in 
 
 
 class ClassifyRequest(BaseModel):
+    """Request-Body für `POST /api/classify`."""
+
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
 
     @field_validator("message")
     @classmethod
     def sanitize_message(cls, value: str) -> str:
-        # Zeilenenden normalisieren und Steuerzeichen außer \n/\t entfernen
-        # (u. a. NUL), damit der Text keine fremden Strukturen trägt.
+        """Zeilenenden normalisieren, Steuerzeichen außer \\n/\\t entfernen, trimmen.
+
+        Raises:
+            ValueError: wenn die Nachricht danach leer ist.
+        """
         value = value.replace("\r\n", "\n").replace("\r", "\n")
         value = "".join(
             ch for ch in value if ch in "\n\t" or (ord(ch) >= 0x20 and ord(ch) != 0x7F)
@@ -37,22 +43,21 @@ class ClassifyRequest(BaseModel):
 
 app = FastAPI()
 
-# Environment Variablen einlesen
 load_dotenv()
 API_KEY = os.getenv("API_KEY")
 OPENCODE_URL = os.environ["OPENCODE_URL"]
 
 
-# Klassifizierungsendpunkt
 @app.post("/api/classify")
 def classify(req: ClassifyRequest):
+    """Klassifiziert `req.message` auf den Emotionsskalen und liefert Scores plus Antwortsatz.
+
+    Der Text geht als eigene `user`-Nachricht neben `instructions`, nicht im Prompt-String.
+
+    Raises:
+        HTTPException: 502 bei API-/Verbindungsfehler oder ungültigem JSON, 504 bei Timeout.
+    """
     try:
-        # GPT-6-Luna Anfrage über die OpenCode-Go-Responses-API.
-        # Der Usertext geht als eigener JSON-Wert in einer eigenen Rolle mit,
-        # statt in den Prompt-String interpoliert zu werden: requests kodiert
-        # ihn sicher, sodass Anführungszeichen (""" o. ä.) darin weder den
-        # Python-String noch das JSON sprengen können, und die API sieht
-        # System-Anweisung (`instructions`) und User-Nachricht getrennt.
         response = requests.post(
             OPENCODE_URL,
             headers={
@@ -103,5 +108,4 @@ def classify(req: ClassifyRequest):
             detail="KI-API Verbindungsfehler",
         )
 
-# Standardendpunkt
 app.mount("/", StaticFiles(directory="../frontend/dist", html=True), name="frontend")
