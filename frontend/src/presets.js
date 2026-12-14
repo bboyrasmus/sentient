@@ -45,7 +45,7 @@ export const PRESETS = {
   angst: {
     colors: ["#A9A8A9", "#3c5a9f", "#0e1d49"],
     params: {
-      glow: 50,
+      glow: 45,
       shading: 45,
     },
   },
@@ -123,11 +123,21 @@ function scaleScore(value) {
   return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
 }
 
+// Schärfung der Farb-Mischung: Die Presets sind für Score 1 getunt (siehe
+// Debug-Modus), echte Scores liegen aber meist bei 0.3–0.5. Ohne Korrektur
+// wäre die Farbe dann überwiegend die helle Neutral-Palette.
+// COLOR_WEIGHT_EXPONENT: Gewichte werden aus Score^2 gebildet, sodass die
+// dominante Emotion den Farbton bestimmt und schwächere nur abtönen.
+// COLOR_INTENSITY_EXPONENT: Der maximale Score wird per pow()<1 angehoben
+// (0.4 -> ~0.66), sodass weniger Neutral eingemischt wird.
+const COLOR_WEIGHT_EXPONENT = 2;
+const COLOR_INTENSITY_EXPONENT = 0.45;
+
 /**
  * Palette aus allen Gefühlsskalen mischen: gewichtetes Mittel der
- * Preset-Farben (Gewicht = Score/Score-Summe), von der neutralen Palette
- * aus um die Intensität (maximaler Score) in diese Mischung geschoben.
- * Ohne Scores bleibt es bei der neutralen Palette.
+ * Preset-Farben (Gewicht = Score^N/Score^N-Summe), von der neutralen
+ * Palette aus um die (per pow() angehobene) Intensität in diese Mischung
+ * geschoben. Ohne Scores bleibt es bei der neutralen Palette.
  *
  * @returns {[number[], number[], number[]]} drei RGB-Farben in 0..1
  */
@@ -139,15 +149,20 @@ function blendedColors(classification) {
       score: scaleScore(classification?.[emotionKey]),
       colors: PRESETS[emotionKey].colors.map(hexToRgb),
     }));
-  const total = entries.reduce((sum, entry) => sum + entry.score, 0);
-  if (total <= 0) return neutral;
+  const weights = entries.map((entry) =>
+    Math.pow(entry.score, COLOR_WEIGHT_EXPONENT),
+  );
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  if (totalWeight <= 0) return neutral;
 
-  const intensity = Math.max(...entries.map((entry) => entry.score));
+  const maxScore = Math.max(...entries.map((entry) => entry.score));
+  const intensity = Math.pow(maxScore, COLOR_INTENSITY_EXPONENT);
   return neutral.map((neutralColor, colorIndex) =>
     neutralColor.map((neutralChannel, channel) => {
       const mixed = entries.reduce(
-        (sum, entry) =>
-          sum + (entry.score / total) * entry.colors[colorIndex][channel],
+        (sum, entry, index) =>
+          sum +
+          (weights[index] / totalWeight) * entry.colors[colorIndex][channel],
         0,
       );
       return neutralChannel + intensity * (mixed - neutralChannel);
