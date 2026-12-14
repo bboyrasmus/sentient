@@ -233,7 +233,7 @@ export function initFlow() {
     //    stehen – das Ergebnis bekommt trotzdem seine Animation.
     const shaderReady = showShader(result);
     showResult(result);
-    playEmotionMusic(result?.dominant);
+    playEmotionMusic(result?.dominant, result?.arousal);
     stopAmbientNoise(FADE);
     appearTimeline = createAppearTimeline({ withShader: shaderReady });
     appearTimeline.play();

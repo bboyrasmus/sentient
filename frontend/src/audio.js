@@ -5,6 +5,8 @@ const CHORD_BARS = 2; // Takte pro Akkord
 const chordDurationSeconds = (bpm) => CHORD_BARS * 4 * (60 / bpm);
 /** Übergangszeit (s) für Lautstärke-/Wet-Änderungen beim Emotionswechsel. */
 const SOUND_TRANSITION = 1.5;
+/** Max. BPM-Abweichung vom Preset durchs Arousal: 0 -> -10, 1 -> +10. */
+const BPM_AROUSAL_OFFSET = 10;
 
 // Neutrales Basis-Preset; gilt auch für unbekannte Emotionen.
 // Die sound-Felder sind die einzig veränderbare Klangfläche des Graphen:
@@ -12,12 +14,12 @@ const SOUND_TRANSITION = 1.5;
 export const DEFAULT_EMOTION = {
   bpm: 75,
   sound: {
-    attack: 2.5, // Einklingzeit (s)
+    attack: 2, // Einklingzeit (s)
     release: 3, // Ausklingzeit (s)
-    volume: -9, // dB
+    volume: -11, // dB
     oscillatorType: "sine",
-    reverbWet: 0.45, // 0 = nah/trocken, 1 = weit entfernt
-    chorusWet: 0.35,
+    reverbWet: 0.4, // 0 = nah/trocken, 1 = weit entfernt
+    chorusWet: 0.3,
     filterFrequency: 12000, // Hz; klein = dunkel, groß = offen/hell
     octaveShift: 0, // Register-Trennung in Oktaven (-1/0/+1)
   },
@@ -49,15 +51,14 @@ export const EMOTION_MUSIC = {
   neutral: DEFAULT_EMOTION,
   freude: {
     bpm: 115,
-    // Hell + federnd: offener Sawtooth, eine Oktave höher.
     sound: {
       attack: 1,
       release: 2,
-      volume: -16,
-      oscillatorType: "sawtooth",
+      volume: -14,
+      oscillatorType: "triangle",
       reverbWet: 0.55,
       chorusWet: 0.35,
-      filterFrequency: 3200,
+      filterFrequency: 5000,
       octaveShift: 1,
     },
     chords: [
@@ -68,18 +69,15 @@ export const EMOTION_MUSIC = {
     ],
   },
   trauer: {
-    bpm: 65,
-    // Dunkel + schwer: weiches Dreieck, Filter zu, langsame Hüllkurve.
-    // (Oktave 0 statt -1: Sinus/Tieflage unter ~200 Hz ist auf Laptop-
-    // Lautsprechern praktisch unhörbar.)
+    bpm: 60,
     sound: {
-      attack: 3.5,
-      release: 4,
-      volume: -9.5,
-      oscillatorType: "triangle",
-      reverbWet: 0.7,
-      chorusWet: 0.25,
-      filterFrequency: 1000,
+      attack: 4,
+      release: 2,
+      volume: -9,
+      oscillatorType: "sine",
+      reverbWet: 0.8,
+      chorusWet: 0.4,
+      filterFrequency: 1500,
       octaveShift: 0,
     },
     chords: [
@@ -89,17 +87,16 @@ export const EMOTION_MUSIC = {
       ["Ab3", "C4", "Eb4"],
     ],
   },
-  angst: {
-    bpm: 85,
-    // Nervös + nah: Sägezahn, trocken, schnelle Hüllkurve.
+  liebe: {
+    bpm: 90,
     sound: {
-      attack: 0.8,
+      attack: 3,
       release: 3,
       volume: -14,
       oscillatorType: "sawtooth",
-      reverbWet: 0.3,
-      chorusWet: 0.6,
-      filterFrequency: 2200,
+      reverbWet: 0.2,
+      chorusWet: 0.4,
+      filterFrequency: 2000,
       octaveShift: 0,
     },
     chords: [
@@ -109,17 +106,16 @@ export const EMOTION_MUSIC = {
       ["Db3", "F3", "Ab3"],
     ],
   },
-  liebe: {
-    bpm: 75,
-    // Warm + schwebend: weiches Dreieck, langsames Anschwellen, dichter Chorus.
+  angst: {
+    bpm: 80,
     sound: {
-      attack: 3,
-      release: 3,
+      attack: 2,
+      release: 1,
       volume: -11,
       oscillatorType: "triangle",
-      reverbWet: 0.5,
-      chorusWet: 0.5,
-      filterFrequency: 1400,
+      reverbWet: 0.6,
+      chorusWet: 0.4,
+      filterFrequency: 2000,
       octaveShift: 0,
     },
     chords: [
@@ -131,16 +127,14 @@ export const EMOTION_MUSIC = {
   },
   zorn: {
     bpm: 125,
-    // Aggressiv + körperlich: Square, fast trocken, eine Oktave tief für
-    // Druck (Oberschwinge bleibt hörbar).
     sound: {
       attack: 0.5,
       release: 1,
       volume: -20,
       oscillatorType: "square",
-      reverbWet: 0.15,
-      chorusWet: 0.1,
-      filterFrequency: 1800,
+      reverbWet: 0.2,
+      chorusWet: 0.2,
+      filterFrequency: 1500,
       octaveShift: -1,
     },
     chords: [
@@ -152,15 +146,14 @@ export const EMOTION_MUSIC = {
   },
   ekel: {
     bpm: 90,
-    // Schmierig + instabil: weicher Sinus unter starkem Chorus (Übelkeit).
     sound: {
-      attack: 2.5,
-      release: 2.5,
-      volume: -12,
-      oscillatorType: "sine",
-      reverbWet: 0.55,
-      chorusWet: 0.85,
-      filterFrequency: 900,
+      attack: 2,
+      release: 2,
+      volume: -11,
+      oscillatorType: "fatsine",
+      reverbWet: 0.6,
+      chorusWet: 0.9,
+      filterFrequency: 800,
       octaveShift: 0,
     },
     chords: [
@@ -411,17 +404,43 @@ export function initAudio({ ambientNoise = true } = {}) {
 
 // --- Emotion -> Klang ----------------------------------------------------
 /**
+ * Preset-BPM um den Arousal-Offset verschieben: linear, 0 -> -10 BPM,
+ * 0,5 -> ±0, 1 -> +10 BPM. Fehlend/ungültig gilt als 0,5 (Preset unverändert);
+ * Werte außerhalb 0..1 werden geklemmt.
+ *
+ * @param {number} presetBpm BPM aus EMOTION_MUSIC
+ * @param {number} arousal Arousal aus /api/classify (0..1)
+ * @returns {number} effektive BPM
+ */
+export function bpmWithArousal(presetBpm, arousal) {
+  const level = Number.isFinite(arousal)
+    ? Math.min(1, Math.max(0, arousal))
+    : 0.5;
+  return presetBpm + (level - 0.5) * 2 * BPM_AROUSAL_OFFSET;
+}
+
+/**
  * Fadet die Hintergrundmusik ein und stellt sie auf eine dominante Emotion um.
  * Unbekannte oder fehlende Emotionen laufen als "neutral".
  *
  * @param {string} emotion dominanter Wert aus /api/classify
+ * @param {number} arousal Arousal aus /api/classify (0..1); verschiebt die
+ *   Preset-BPM um -10..+10 (siehe bpmWithArousal)
  * @param {number} fade Einblendzeit in Sekunden
  */
-export function playEmotionMusic(emotion, fade = 1.8) {
+export function playEmotionMusic(emotion, arousal, fade = 1.8) {
   const key = typeof emotion === "string" ? emotion.trim().toLowerCase() : "";
+  const preset = EMOTION_MUSIC[key] ?? EMOTION_MUSIC.neutral;
   // Vor dem Akkordwechsel einblenden: der neue Klang schwillt aus der Stille an.
   setMusicMuted(false, fade);
-  triggerEmotionAudio(EMOTION_MUSIC[key] ?? EMOTION_MUSIC.neutral);
+  // Kopie mit angepasster BPM statt preset.bpm mutieren – sonst würde sich
+  // der Offset bei jedem Aufruf auf dem geteilten Preset-Objekt aufsummieren.
+  // Die Kopie landet auch so in pendingEmotion, falls der AudioContext noch
+  // gesperrt ist (siehe triggerEmotionAudio).
+  triggerEmotionAudio({
+    ...preset,
+    bpm: bpmWithArousal(preset.bpm ?? DEFAULT_EMOTION.bpm, arousal),
+  });
 }
 
 /**

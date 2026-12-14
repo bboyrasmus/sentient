@@ -22,7 +22,7 @@ export const PRESETS = {
   zorn: {
     colors: ["#D80404", "#751F00", "#020402"],
     params: {
-      glow: 90,
+      glow: 50,
       curve: "valley",
       curveDepth: 55,
       shading: 55,
@@ -52,7 +52,7 @@ export const PRESETS = {
   liebe: {
     colors: ["#ee8692", "#d72013", "#af0e84"],
     params: {
-      glow: 68,
+      glow: 70,
     },
   },
   neutral: {
